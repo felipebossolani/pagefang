@@ -43,6 +43,7 @@ jobs:
       - name: Test the engine
         working-directory: engine
         run: |
+          blood pkg fetch
           blood lint
           blood test
       - run: npm run build:engine
