@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { Feature, Status } from "../../web/src/engine.js";
-import { PdfBuilder, appendUpdate, latin1, photo } from "./pdf-builder.mjs";
+import { PdfBuilder, appendUpdate, latin1, photo, prng } from "./pdf-builder.mjs";
 import { run, withTempDir, writeTemp } from "./tools.mjs";
 
 const A4 = "/MediaBox [0 0 595 842]";
@@ -73,6 +73,36 @@ export const jpegImage = (b, bytes, width, height, space, extra = "") =>
     `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace ${space} /Filter /DCTDecode ${extra}`,
     bytes,
   );
+
+/** One 300 dpi page as a scanner makes it: paper grain, a picture and small print, all in one JPEG. */
+export async function grainyScan() {
+  const [width, height] = [1240, 1754];
+  const picture = photo(700, 500, 3, 1);
+  const random = prng(1);
+  const paper = Buffer.alloc(width * height * 3);
+  for (let y = 0, at = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const grain = (random() - 0.5) * 15;
+      const inside = x >= 270 && x < 970 && y >= 150 && y < 650;
+      for (let c = 0; c < 3; c++) {
+        const level = inside ? picture[((y - 150) * 700 + x - 270) * 3 + c] : 238 - c * 4;
+        paper[at++] = Math.max(0, Math.min(255, level + grain));
+      }
+    }
+  }
+  const text = range(34).map((i) => `BT /F1 9 Tf 60 ${500 - i * 13} Td (Clause ${i + 1}: small fictional print with made-up amounts like 1,234.56 and invented names only.) Tj ET`).join("\n");
+  const flat = simple({ pages: [(b) => ({
+    content: `q 595 0 0 842 0 0 cm /Im Do Q\n${text}`,
+    resources: `/XObject << /Im ${b.stream(`/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /DeviceRGB`, paper, { deflate: true })} 0 R >>`,
+  })] });
+  const scan = await withTempDir(async (dir) => {
+    await run("pdftoppm", ["-jpeg", "-jpegopt", "quality=92", "-r", "300", "-singlefile", await writeTemp(dir, "flat.pdf", flat.bytes), path.join(dir, "scan")]);
+    return readFile(path.join(dir, "scan.jpg"));
+  });
+  const frame = scan.indexOf(Buffer.from([0xff, 0xc0]));
+  const image = (b) => jpegImage(b, scan, scan.readUInt16BE(frame + 7), scan.readUInt16BE(frame + 5), "/DeviceRGB");
+  return simple({ pages: [(b) => ({ content: "q 595 0 0 842 0 0 cm /Im Do Q", resources: `/XObject << /Im ${image(b)} 0 R >>` })] }).bytes;
+}
 
 function outline(b, kids) {
   const top = b.reserve();

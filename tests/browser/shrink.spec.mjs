@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { Engine, Status, Strength } from "../../web/src/engine.js";
-import { draw, jpeg, jpegImage, makeFixtures, rawImage, simple, textPage } from "../lib/fixtures.mjs";
-import { qpdfCheck, run, wasmPath, withTempDir, writeTemp } from "../lib/tools.mjs";
+import { draw, grainyScan, jpeg, jpegImage, makeFixtures, rawImage, simple, textPage } from "../lib/fixtures.mjs";
+import { qpdfCheck, raster, run, wasmPath, withTempDir, writeTemp } from "../lib/tools.mjs";
 
 const picture = await jpeg("rgb", 1600, 2000, 60);
 const withPhoto = simple({
@@ -144,8 +144,8 @@ for (const [level, strength] of Object.entries(Strength)) {
   test(`Should_PassTheVisualCheck_When_OutputIsGood_${level}`, async ({ page }) => {
     test.setTimeout(60_000);
     const module = await WebAssembly.compile(await readFile(wasmPath));
-    const worst = { pixel: 0, mean: 0, block: 0 };
-    for (const { name, bytes, status } of [...(await makeFixtures()), { name: "photo", bytes: withPhoto, status: Status.OK }]) {
+    const worst = { pixel: 0, mean: 0, smooth: 0, block: 0 };
+    for (const { name, bytes, status } of [...(await makeFixtures()), { name: "photo", bytes: withPhoto, status: Status.OK }, { name: "grainy-scan", bytes: await grainyScan(), status: Status.OK }]) {
       if (status !== Status.OK) continue;
       const { bytes: output } = (await Engine.load(module)).shrink(bytes, strength, { allowSigned: true });
       if (!output) continue;
@@ -183,6 +183,40 @@ test("Should_RefuseTheFile_When_APageWasDamaged", async ({ page }) => {
     for (const strength of Object.values(Strength)) {
       expect(await compare(page, good, bad, [1], strength), reason).toMatchObject({ ok: false, reason });
     }
+  }
+});
+
+/** Page damage on the picture that Drain leaves, at its own 100 dpi. Sizes are in pixels of that copy. */
+const DAMAGE = {
+  "one letter erased": (page) => page.fill(139, 474, 7, 13, 236),
+  "a word erased": (page) => page.fill(139, 474, 42, 14, 236),
+  "a line erased": (page) => page.fill(76, 474, 667, 15, 236),
+  "a spot of ink": (page) => page.fill(417, 480, 7, 10, 0),
+  "a lost JPEG block": (page) => page.fill(304, 800, 16, 16, 128),
+  "shifted by one pixel": (page) => page.map((at, x, y, c) => at(x - 1, y, c)),
+  "slightly darker": (page) => page.map((at, x, y, c) => Math.max(0, at(x, y, c) - 5)),
+  "red and blue swapped": (page) => page.map((at, x, y, c) => at(x, y, 2 - c)),
+  "half the resolution": (page) => page.map((at, x, y, c) => {
+    const [left, top] = [x & ~1, y & ~1];
+    return (at(left, top, c) + at(left + 1, top, c) + at(left, top + 1, c) + at(left + 1, top + 1, c)) / 4;
+  }),
+};
+
+test("Should_RefuseTheFile_When_AScannedPageLostADetail", async ({ page }) => {
+  test.setTimeout(60_000);
+  const scan = await grainyScan();
+  const engine = await Engine.load(await WebAssembly.compile(await readFile(wasmPath)));
+  const shrunk = engine.shrink(scan, Strength.DRAIN).bytes;
+  const copy = await withTempDir(async (dir) => raster(await writeTemp(dir, "shrunk.pdf", shrunk), dir, 100));
+  const wrap = ({ width, height, data }) => simple({ pages: [(b) => ({
+    content: "q 595 0 0 842 0 0 cm /Im Do Q",
+    resources: `/XObject << /Im ${b.stream(`/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace /DeviceRGB`, data, { deflate: true })} 0 R >>`,
+  })] }).bytes;
+  expect(await compare(page, scan, wrap(copy), [1], Strength.DRAIN), "undamaged copy").toMatchObject({ ok: true });
+  for (const [name, spoil] of Object.entries(DAMAGE)) {
+    const verdict = await compare(page, scan, wrap(spoil(copy)), [1], Strength.DRAIN);
+    if (process.env.SHOW_DIFFERENCES) console.log(name, JSON.stringify(verdict.pages[0]));
+    expect.soft(verdict, name).toMatchObject({ ok: false, reason: "pixels" });
   }
 });
 

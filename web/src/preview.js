@@ -3,19 +3,20 @@ import { Strength } from "./engine.js";
 
 const VENDOR = new URL("../vendor/pdfjs/", import.meta.url);
 const MAX_PIXELS = 16_000_000;
-const CHECK_DPI = 72;
+const CHECK_DPI = 144;
 const BLOCK = 8;
 
 /**
- * Documented tolerance, in levels from 0 to 255.
- * `mean`: average difference over the page. `block`: largest shift of the average color of any
- * 8 x 8 block, which catches a small picture that turned black or moved.
- * Lossless still allows 2 levels per pixel, because some browsers add noise to canvas reads.
+ * Documented tolerance, in levels from 0 to 255. Measured values are in docs/decisions.md.
+ * `pixel`: largest change of any pixel. `mean`: average change over the page.
+ * `smooth`: the same average after a 3 x 3 blur, which hides grain but not a darker or shifted page.
+ * `block`: largest shift of the average color of any 8 x 8 block after the blur, which catches one
+ * missing letter. Lossless still allows 2 levels, because some browsers add noise to canvas reads.
  */
 export const TOLERANCE = Object.freeze({
-  [Strength.NIBBLE]: { pixel: 2, mean: 2, block: 2 },
-  [Strength.BITE]: { pixel: 255, mean: 4, block: 16 },
-  [Strength.DRAIN]: { pixel: 255, mean: 5, block: 20 },
+  [Strength.NIBBLE]: { pixel: 2, mean: 2, smooth: 2, block: 2 },
+  [Strength.BITE]: { pixel: 255, mean: 5, smooth: 2.5, block: 20 },
+  [Strength.DRAIN]: { pixel: 255, mean: 8.5, smooth: 4.2, block: 30 },
 });
 
 let library;
@@ -72,29 +73,60 @@ function canReadPixels() {
 }
 
 export function measureDifference(a, b, width, height) {
+  const across = Math.ceil(width / BLOCK);
+  const shift = new Float64Array(across * 3);
   let pixel = 0;
   let sum = 0;
+  let smoothSum = 0;
   let block = 0;
-  for (let top = 0; top < height; top += BLOCK) {
-    for (let left = 0; left < width; left += BLOCK) {
-      const right = Math.min(left + BLOCK, width);
-      const bottom = Math.min(top + BLOCK, height);
-      const shift = [0, 0, 0];
-      for (let y = top; y < bottom; y++) {
-        for (let x = left; x < right; x++) {
-          for (let c = 0; c < 3; c++) {
-            const d = a[(y * width + x) * 4 + c] - b[(y * width + x) * 4 + c];
-            shift[c] += d;
-            sum += Math.abs(d);
-            if (Math.abs(d) > pixel) pixel = Math.abs(d);
-          }
-        }
+
+  /** Differences of one row, each already added to its left and right neighbors. */
+  const readRow = (y) => {
+    const row = new Int16Array(width * 3);
+    const at = (x, c) => {
+      const i = (y * width + Math.min(Math.max(x, 0), width - 1)) * 4 + c;
+      return a[i] - b[i];
+    };
+    for (let c = 0; c < 3; c++) {
+      let left = at(0, c);
+      let here = left;
+      for (let x = 0; x < width; x++) {
+        const right = at(x + 1, c);
+        row[x * 3 + c] = left + here + right;
+        sum += Math.abs(here);
+        if (Math.abs(here) > pixel) pixel = Math.abs(here);
+        left = here;
+        here = right;
       }
-      const area = (right - left) * (bottom - top);
-      for (const total of shift) block = Math.max(block, Math.abs(total) / area);
     }
+    return row;
+  };
+
+  let here = readRow(0);
+  let above = here;
+  for (let y = 0; y < height; y++) {
+    const below = y + 1 < height ? readRow(y + 1) : here;
+    for (let x = 0, i = 0; x < width; x++) {
+      const slot = ((x / BLOCK) | 0) * 3;
+      for (let c = 0; c < 3; c++, i++) {
+        const smooth = (above[i] + here[i] + below[i]) / 9;
+        smoothSum += Math.abs(smooth);
+        shift[slot + c] += smooth;
+      }
+    }
+    if ((y + 1) % BLOCK === 0 || y + 1 === height) {
+      const rows = (y % BLOCK) + 1;
+      for (let n = 0; n < across; n++) {
+        const area = Math.min(BLOCK, width - n * BLOCK) * rows;
+        for (let c = 0; c < 3; c++) block = Math.max(block, Math.abs(shift[n * 3 + c]) / area);
+      }
+      shift.fill(0);
+    }
+    above = here;
+    here = below;
   }
-  return { pixel, mean: sum / (width * height * 3), block };
+  const values = width * height * 3;
+  return { pixel, mean: sum / values, smooth: smoothSum / values, block };
 }
 
 const pixelsOf = (canvas) => canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -124,7 +156,7 @@ export async function comparePages(before, after, numbers, strength, signal) {
     const y = await renderPage(after, number, CHECK_DPI);
     const difference = measureDifference(pixelsOf(x), pixelsOf(y), x.width, x.height);
     pages.push({ number, ...difference });
-    if (difference.pixel > limit.pixel || difference.mean > limit.mean || difference.block > limit.block) {
+    if (Object.keys(limit).some((key) => difference[key] > limit[key])) {
       return { ok: false, reason: "pixels", pages };
     }
   }

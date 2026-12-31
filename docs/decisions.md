@@ -64,17 +64,26 @@ Shrink uses object streams, except when a PDF/A file has a classic table, becaus
 
 ## 11. Visual check in the browser
 
-First, last and most changed pages are drawn by PDF.js at 72 dpi, before and after. Levels go from 0
-to 255. "Block" is the largest shift in the average color of any 8 x 8 block.
+First, last and most changed pages are drawn by PDF.js at 144 dpi, before and after. Levels go from 0
+to 255. "Smooth" is the average change after a 3 x 3 blur, which hides scanner grain. "Block" is the
+largest shift in the average color of any 8 x 8 block after that blur.
 
-| Strength | Mean | Block | Any pixel |
-|---|---|---|---|
-| Nibble | 2 | 2 | 2 |
-| Bite | 4 | 16 | not limited |
-| Drain | 5 | 20 | not limited |
+| Strength | Any pixel | Mean | Smooth | Block |
+|---|---|---|---|---|
+| Nibble | 2 | 2 | 2 | 2 |
+| Bite | not limited | 5 | 2.5 | 20 |
+| Drain | not limited | 8.5 | 4.2 | 30 |
 
 Nibble measured exactly 0 on every fixture. The 2 levels are for browsers that add noise to canvas
-reads. A coarse printed halftone fails Drain, because its dots really disappear at 100 dpi. The page
+reads. The first version compared at 72 dpi without the blur. It refused good Drain copies of grainy
+scans (mean 5.3, limit 5), while one erased letter moved its numbers no more than a good copy did.
+
+Highest values for good copies, in Chromium and Firefox, over the fixtures and a grainy scan with small print:
+Bite 2.9 mean, 1.5 smooth, 14.3 block; Drain 8.1 mean, 3.9 smooth, 27.4 block. Deliberate damage to
+the Drain copy is refused every time: one erased letter (block 33), a lost word or line, a spot of
+ink, a lost JPEG block, a shift of one pixel, 5 levels darker, swapped colors and half the resolution.
+A page with much denser print than the test scan can still be refused by Drain. That is the safe side.
+A coarse printed halftone also fails Drain, because its dots really disappear at 100 dpi. The page
 then refuses the file and suggests a gentler strength.
 
 ## 12. One worker per job
