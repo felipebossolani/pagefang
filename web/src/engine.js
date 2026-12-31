@@ -30,6 +30,7 @@ export const Feature = Object.freeze({
   PDFA: 2048,
   JAVASCRIPT: 4096,
   XFA: 8192,
+  OUTPUT_INTENT: 16384,
 });
 
 export const Strength = Object.freeze({ NIBBLE: 0, BITE: 1, DRAIN: 2 });
@@ -96,6 +97,39 @@ export class Engine {
       this.#open(handle);
       this.#check(this.x.pdfang_round_trip(handle));
       return { bytes: this.#pull(handle), report: this.#report(handle) };
+    });
+  }
+
+  /**
+   * Opens several documents and calls `work({ reports, assemble })`.
+   * `assemble(picks, { keep })` builds one verified file from `[{ source, page, turn }]`, with pages
+   * counted from 0, and returns { bytes, report }. `keep` keeps everything around the pages.
+   * An error raised by one document carries its index as `source`.
+   */
+  combine(inputs, work, { allowSigned = false } = {}) {
+    const [first, ...others] = inputs;
+    const reports = [];
+    const open = (handle, source) => {
+      try {
+        const report = this.#open(handle);
+        if (report.flags & Feature.SIGNATURE && !allowSigned) throw new EngineError(Status.SIGNED);
+        reports.push(report);
+      } catch (error) {
+        throw Object.assign(error, { source });
+      }
+    };
+    return this.#session(first, (handle) => {
+      open(handle, 0);
+      others.forEach((input, i) => this.#session(input, (other) => {
+        open(other, i + 1);
+        this.#check(this.x.pdfang_attach(handle, other));
+      }));
+      const assemble = (picks, { keep = false } = {}) => {
+        for (const { source = 0, page, turn = 0 } of picks) this.#check(this.x.pdfang_pick(handle, source, page, turn));
+        this.#check(this.x.pdfang_assemble(handle, keep ? 1 : 0));
+        return { bytes: this.#pull(handle), report: { pages: this.#field(handle, 12), flags: this.#field(handle, 13) } };
+      };
+      return work({ reports, assemble });
     });
   }
 

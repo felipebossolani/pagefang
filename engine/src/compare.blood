@@ -24,7 +24,7 @@ pub fn open_side(move data: Vec<u8>) -> Side fails { pdf.Error } {
     Side { data, doc }
 }
 
-priv struct Walk {
+pub struct Walk {
     /// Output object number already paired with each source object number.
     priv pairs: Vec<u32>,
     /// Source object, output object, graph number of the source.
@@ -41,16 +41,38 @@ pub fn compare_documents(
     b: [u8],
     mut db: pdf.Doc,
 ) fails { pdf.Error, Mismatch } {
-    let w = Walk { pairs: [], queue: [] }
+    let w = Walk.new()
     pair_trailer(a, mut da, g, b, mut db, mut w, da.root_ref, db.root_ref)?
     pair_trailer(a, mut da, g, b, mut db, mut w, da.info_ref, db.info_ref)?
+    compare_queue(a, mut da, g, plan, b, mut db, mut w)?
+}
+
+pub fn Walk.new() -> Walk { Walk { pairs: [], queue: [] } }
+
+/// Says in advance which output object a source object must have become.
+pub fn Walk.expect(mut w: Walk, num: u32, out: u32) {
+    let idx = num.to_u64()
+    if w.pairs.len() <= idx { w.pairs.append_move(Vec.filled(idx + 1 - w.pairs.len(), 0u32)) }
+    if w.pairs[idx] == 0u32 { w.pairs[idx] = out }
+}
+
+/// Compares every pair of objects found so far, and those they lead to.
+pub fn compare_queue(
+    a: [u8],
+    mut da: pdf.Doc,
+    g: Graph,
+    plan: Plan,
+    b: [u8],
+    mut db: pdf.Doc,
+    mut w: Walk,
+) fails { pdf.Error, Mismatch } {
     let head: u64 = 0
     while head < w.queue.len() {
         let (x, y, num) = w.queue[head]
         head += 1
         if pdf.arena_get(da.arena, x) is .Stream { dict: pd, data_start: ps, data_len: pn, .. } {
             let .Stream { dict: qd, data_start: qs, data_len: qn, .. } = pdf.arena_get(db.arena, y) else { fail Mismatch.Kind }
-            let kept = if num == 0u32 { 0u32 } else { kept_object(plan, num) }
+            let kept = if num == 0u32 || num.to_u64() > plan.edits.len() { 0u32 } else { kept_object(plan, num) }
             let edit: view Edit = if kept == 0u32 { Edit.Keep } else { plan.edits[kept.to_u64() - 1] }
             compare_dict(a, mut da, g, b, mut db, mut w, pd, qd, .Some(edit), 0)?
             check_stream(b, mut db, qd, a[ps..(ps + pn)], b[qs..(qs + qn)], edit)?
@@ -101,7 +123,7 @@ priv fn require_int(b: [u8], mut db: pdf.Doc, dict: pdf.ObjId, key: str, want: u
     if pdf.arena_get(db.arena, id) != .Int(want.to_i64()) { fail Mismatch.Value }
 }
 
-priv fn pair_trailer(
+pub fn pair_trailer(
     a: [u8],
     mut da: pdf.Doc,
     g: Graph,
@@ -123,7 +145,7 @@ priv fn pair_trailer(
     compare_value(a, mut da, g, b, mut db, mut w, xid, yid, 0)?
 }
 
-priv fn compare_value(
+pub fn compare_value(
     a: [u8],
     mut da: pdf.Doc,
     g: Graph,
@@ -138,6 +160,11 @@ priv fn compare_value(
     let vx = pdf.arena_get(da.arena, x)
     let vy = pdf.arena_get(db.arena, y)
     if vx is .Ref { num: xn, gen: xg } {
+        if g.is_gone(xn, xg) {
+            let found = pdf.resolve_obj(b, mut db, y)?
+            if !(pdf.arena_get(db.arena, found) is .Null) { fail Mismatch.Value }
+            return
+        }
         let rx = pdf.resolve_obj(a, mut da, x)?
         let ry = pdf.resolve_obj(b, mut db, y)?
         if pdf.arena_get(da.arena, rx) is .Null {
@@ -163,9 +190,10 @@ priv fn compare_value(
         (.Str(p), .Str(q)) => same_span(a, da, p, b, db, q)?,
         (.Name(p), .Name(q)) => same_span(a, da, p, b, db, q)?,
         (.Array { start: ps, len: pn }, .Array { start: qs, len: qn }) => {
-            if pn != qn { fail Mismatch.Count }
-            for i in 0..pn.to_u64() {
-                let xi = da.arena.items()[ps.to_u64() + i]
+            let kept = kept_items(da, g, ps, pn)
+            if kept.len() != qn.to_u64() { fail Mismatch.Count }
+            for i in 0..kept.len() {
+                let xi = kept[i]
                 let yi = db.arena.items()[qs.to_u64() + i]
                 compare_value(a, mut da, g, b, mut db, mut w, xi, yi, depth + 1)?
             }

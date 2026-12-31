@@ -15,38 +15,84 @@ pub struct Graph {
     pub objs: Vec<pdf.ObjId>,
     pub root: u32,
     pub info: u32,
+    /// Numbers up to this one are given out by the caller; `objs[0]` gets the next one.
+    pub first: u32,
     priv slots: Vec<RefSlot>,
 }
 
+/// Slot values for objects that must not reach the output. References to them become null.
+priv const GONE: u32 = 4_294_967_294
+/// The same, but the reference is also left out of arrays, so lists do not get holes.
+priv const GONE_ITEM: u32 = 4_294_967_295
+
 pub fn build_graph(data: [u8], mut doc: pdf.Doc) -> Graph fails { pdf.Error } {
-    let g = Graph { objs: [], root: 0, info: 0, slots: [] }
+    let g = Graph.empty(0)
     let .Some((root_num, root_gen)) = doc.root_ref else { fail .InvalidTrailer }
     g.root = intern(data, mut doc, mut g, root_num, root_gen)?
     if g.root == 0u32 { fail .InvalidTrailer }
     if doc.info_ref is .Some((info_num, info_gen)) {
         g.info = intern(data, mut doc, mut g, info_num, info_gen)?
     }
+    visit_all(data, mut doc, mut g)?
+    g
+}
+
+/// Follows everything reachable from the objects already listed in `g`.
+pub fn visit_all(data: [u8], mut doc: pdf.Doc, mut g: Graph) fails { pdf.Error } {
     let head: u64 = 0
     while head < g.objs.len() {
         let id = g.objs[head]
         head += 1
         visit(data, mut doc, mut g, id, 0)?
     }
-    g
 }
 
-/// Output number for the reference `num gen R`, or 0 when it means null.
-pub fn Graph.lookup(g: Graph, num: u32, gen: u16) -> u32 {
+pub fn Graph.empty(first: u32) -> Graph {
+    Graph { objs: [], root: 0, info: 0, first, slots: [] }
+}
+
+/// Fixes the output number of a source object before the graph is followed.
+pub fn Graph.reserve(mut g: Graph, num: u32, gen: u16, out: u32) {
+    let idx = num.to_u64()
+    if idx == 0 || idx >= pdf.MAX_XREF_SIZE { return }
+    if g.slots.len() <= idx { g.slots.append_move(Vec.filled(idx + 1 - g.slots.len(), RefSlot { gen: 0, out: 0 })) }
+    if g.slots[idx].out == 0u32 { g.slots[idx] = RefSlot { gen, out } }
+}
+
+priv fn Graph.slot(g: Graph, num: u32, gen: u16) -> u32 {
     let idx = num.to_u64()
     if idx >= g.slots.len() { return 0 }
     let slot = g.slots[idx]
     if slot.gen == gen { slot.out } else { 0 }
 }
 
-priv fn intern(data: [u8], mut doc: pdf.Doc, mut g: Graph, num: u32, gen: u16) -> u32 fails { pdf.Error } {
+/// True when the object was left out on purpose.
+pub fn Graph.is_gone(g: Graph, num: u32, gen: u16) -> bool {
+    g.slot(num, gen) >= GONE
+}
+
+/// Items of an array that reach the output.
+pub fn kept_items(doc: pdf.Doc, g: Graph, start: u32, len: u32) -> Vec<pdf.ObjId> {
+    let out: Vec<pdf.ObjId> = Vec.with_capacity(len.to_u64())
+    for i in 0..len.to_u64() {
+        let item = doc.arena.items()[start.to_u64() + i]
+        if pdf.arena_get(doc.arena, item) is .Ref { num, gen } && g.slot(num, gen) == GONE_ITEM { continue }
+        out.push(item)
+    }
+    out
+}
+
+/// Output number for the reference `num gen R`, or 0 when it means null.
+pub fn Graph.lookup(g: Graph, num: u32, gen: u16) -> u32 {
+    let out = g.slot(num, gen)
+    if out >= GONE { 0 } else { out }
+}
+
+pub fn intern(data: [u8], mut doc: pdf.Doc, mut g: Graph, num: u32, gen: u16) -> u32 fails { pdf.Error } {
     let idx = num.to_u64()
     if idx == 0 || idx >= pdf.MAX_XREF_SIZE { return 0 }
-    let known = g.lookup(num, gen)
+    let known = g.slot(num, gen)
+    if known >= GONE { return 0 }
     if known != 0u32 { return known }
     // A reference to a missing, freed or wrong-generation object is null by definition.
     let probe = pdf.arena_push(mut doc.arena, .Ref { num, gen })?
@@ -55,13 +101,13 @@ priv fn intern(data: [u8], mut doc: pdf.Doc, mut g: Graph, num: u32, gen: u16) -
     if g.objs.len() >= MAX_OBJECTS { fail .LimitExceeded { what: "object count" } }
     let id = pdf.get_obj(data, mut doc, num)?
     g.objs.push(id)
-    let out = g.objs.len().to_u32()
+    let out = g.first + g.objs.len().to_u32()
     if g.slots.len() <= idx { g.slots.append_move(Vec.filled(idx + 1 - g.slots.len(), RefSlot { gen: 0, out: 0 })) }
     g.slots[idx] = RefSlot { gen, out }
     out
 }
 
-priv fn visit(data: [u8], mut doc: pdf.Doc, mut g: Graph, id: pdf.ObjId, depth: u64) fails { pdf.Error } {
+pub fn visit(data: [u8], mut doc: pdf.Doc, mut g: Graph, id: pdf.ObjId, depth: u64) fails { pdf.Error } {
     if depth > pdf.MAX_DEPTH + 2 { fail .DepthLimitExceeded }
     match pdf.arena_get(doc.arena, id) {
         .Ref { num, gen } => { let _ = intern(data, mut doc, mut g, num, gen)? },

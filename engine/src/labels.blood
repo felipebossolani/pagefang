@@ -1,0 +1,132 @@
+/// Page labels ("iii", "A-4") are stored by page position, so moving pages must move them too.
+namespace pdfang
+
+priv const MAX_LABEL_DEPTH: u64 = 32
+
+priv struct LabelRange {
+    /// Index of the first page of the range.
+    priv start: u64,
+    priv style: Vec<u8>,
+    priv prefix: Vec<u8>,
+    priv number: i64,
+}
+
+pub struct Labels {
+    priv ranges: Vec<LabelRange>,
+    /// For each page, one more than the index of its range; 0 when it has no label.
+    priv owner: Vec<u32>,
+}
+
+/// Labels of a document. Empty when it has none.
+pub fn read_labels(data: [u8], mut doc: pdf.Doc, root: pdf.ObjId, pages: u64) -> Labels fails { pdf.Error } {
+    let labels = Labels { ranges: [], owner: [] }
+    let .Some(tree) = lookup(data, mut doc, root, "PageLabels")? else { return labels }
+    read_node(data, mut doc, tree, pages, mut labels.ranges, 0)?
+    labels.owner = Vec.filled(pages, 0u32)
+    for r in 0..labels.ranges.len() {
+        let end = if r + 1 < labels.ranges.len() { labels.ranges[r + 1].start } else { pages }
+        for i in labels.ranges[r].start..end { labels.owner[i] = (r + 1).to_u32() }
+    }
+    labels
+}
+
+priv fn read_node(data: [u8], mut doc: pdf.Doc, node: pdf.ObjId, pages: u64, mut out: Vec<LabelRange>, depth: u64) fails { pdf.Error } {
+    if depth > MAX_LABEL_DEPTH { fail .DepthLimitExceeded }
+    if lookup(data, mut doc, node, "Kids")? is .Some(kids) {
+        if pdf.arena_get(doc.arena, kids) is .Array { start, len } {
+            if len.to_u64() > pages { fail .Unsupported { what: "page label tree" } }
+            for i in 0..len.to_u64() {
+                let item = doc.arena.items()[start.to_u64() + i]
+                let kid = pdf.resolve_obj(data, mut doc, item)?
+                read_node(data, mut doc, kid, pages, mut out, depth + 1)?
+            }
+        }
+    }
+    let .Some(nums) = lookup(data, mut doc, node, "Nums")? else { return }
+    let .Array { start, len } = pdf.arena_get(doc.arena, nums) else { return }
+    for i in 0..(len.to_u64() / 2) {
+        let key_item = doc.arena.items()[start.to_u64() + i * 2]
+        let value_item = doc.arena.items()[start.to_u64() + i * 2 + 1]
+        let key = pdf.resolve_obj(data, mut doc, key_item)?
+        let value = pdf.resolve_obj(data, mut doc, value_item)?
+        let .Int(at) = pdf.arena_get(doc.arena, key) else { fail .Unsupported { what: "page label key" } }
+        if at < 0 { fail .Unsupported { what: "page label key" } }
+        // Labels past the last page say nothing.
+        if at.to_u64() >= pages { continue }
+        if out.len() > 0 && at.to_u64() <= out[out.len() - 1].start { fail .Unsupported { what: "page label order" } }
+        let range = LabelRange { start: at.to_u64(), style: [], prefix: [], number: 1 }
+        if lookup(data, mut doc, value, "S")? is .Some(id) {
+            if pdf.arena_get(doc.arena, id) is .Name(s) { range.style = span_bytes(data, doc, s).to_vec() }
+        }
+        if lookup(data, mut doc, value, "P")? is .Some(id) {
+            if pdf.arena_get(doc.arena, id) is .Str(s) { range.prefix = span_bytes(data, doc, s).to_vec() }
+        }
+        if lookup(data, mut doc, value, "St")? is .Some(id) {
+            if pdf.arena_get(doc.arena, id) is .Int(v) && v >= 1 && v < 1_000_000_000 { range.number = v }
+        }
+        out.push(move range)
+    }
+}
+
+/// Number shown on `page`, counted inside its range.
+priv fn number_on(labels: Labels, page: u64) -> i64 {
+    let range = labels.owner[page]
+    if range == 0u32 { return 0 }
+    labels.ranges[range.to_u64() - 1].number + (page - labels.ranges[range.to_u64() - 1].start).to_i64()
+}
+
+/// Writes /PageLabels so that each page keeps the label it had.
+pub fn write_labels(mut buf: std.bytes.Bytes, labels: Labels, picks: Vec<Pick>) {
+    if labels.owner.len() == 0 { return }
+    buf.push_str("/PageLabels<</Nums[")
+    for k in 0..picks.len() {
+        let page = picks[k].page.to_u64()
+        let range = labels.owner[page]
+        if k > 0 {
+            let before = picks[k - 1].page.to_u64()
+            if labels.owner[before] == range && (range == 0u32 || number_on(labels, before) + 1 == number_on(labels, page)) { continue }
+        }
+        buf.push_str(" ")
+        buf.push_u64(k)
+        buf.push_str("<<")
+        if range != 0u32 {
+            let r = range.to_u64() - 1
+            if labels.ranges[r].style.len() > 0 {
+                buf.push_str("/S")
+                write_name(mut buf, labels.ranges[r].style.view_of())
+            }
+            if labels.ranges[r].prefix.len() > 0 {
+                buf.push_str("/P")
+                write_string(mut buf, labels.ranges[r].prefix.view_of())
+            }
+            buf.push_str("/St ")
+            buf.push_i64(number_on(labels, page))
+        }
+        buf.push_str(">>")
+    }
+    buf.push_str("]>>")
+}
+
+/// Every output page must show the label its source page had.
+pub fn compare_labels(old: Labels, new: Labels, picks: Vec<Pick>) fails { Mismatch } {
+    if old.owner.len() == 0 {
+        if new.owner.len() != 0 { fail Mismatch.Count }
+        return
+    }
+    if new.owner.len() != picks.len() { fail Mismatch.Count }
+    for k in 0..picks.len() {
+        let page = picks[k].page.to_u64()
+        let x = old.owner[page]
+        let y = new.owner[k]
+        if y == 0u32 { fail Mismatch.Value }
+        let r = y.to_u64() - 1
+        if x == 0u32 {
+            if new.ranges[r].style.len() + new.ranges[r].prefix.len() != 0 { fail Mismatch.Value }
+            continue
+        }
+        let p = x.to_u64() - 1
+        if !std.bytes.eq(old.ranges[p].style.view_of(), new.ranges[r].style.view_of()) { fail Mismatch.Value }
+        if !std.bytes.eq(old.ranges[p].prefix.view_of(), new.ranges[r].prefix.view_of()) { fail Mismatch.Value }
+        if number_on(old, page) != number_on(new, k) { fail Mismatch.Value }
+    }
+}

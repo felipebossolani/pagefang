@@ -17,6 +17,8 @@ pub const HAS_SIGNATURE_FIELD: u32 = 1024
 pub const IS_PDFA: u32 = 2048
 pub const HAS_JAVASCRIPT: u32 = 4096
 pub const HAS_XFA: u32 = 8192
+/// A color profile for the whole document. Some viewers use it to show colors.
+pub const HAS_OUTPUT_INTENT: u32 = 16384
 
 priv const MAX_METADATA: u64 = 4_194_304
 
@@ -60,6 +62,7 @@ priv fn catalog_flags(data: [u8], mut doc: pdf.Doc, root: pdf.ObjId) -> u32 fail
     if lookup(data, mut doc, root, "StructTreeRoot")? is .Some(_) { flags |= HAS_TAGS }
     if lookup(data, mut doc, root, "OCProperties")? is .Some(_) { flags |= HAS_LAYERS }
     if lookup(data, mut doc, root, "PageLabels")? is .Some(_) { flags |= HAS_PAGE_LABELS }
+    if lookup(data, mut doc, root, "OutputIntents")? is .Some(_) { flags |= HAS_OUTPUT_INTENT }
     if lookup(data, mut doc, root, "Metadata")? is .Some(meta) {
         flags |= HAS_METADATA
         if is_pdfa(data, doc, meta) { flags |= IS_PDFA }

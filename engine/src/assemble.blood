@@ -1,0 +1,430 @@
+/// Builds one document from chosen pages of one or more sources. Organize keeps the
+/// document around the pages; merge and split carry only the pages themselves.
+namespace pdfang
+
+priv const CATALOG_NUM: u32 = 1
+priv const TREE_NUM: u32 = 2
+/// Output page `k` (from 0) is object `FIRST_PAGE + k`.
+priv const FIRST_PAGE: u32 = 3
+priv const MAX_FIELD_DEPTH: u64 = 64
+
+/// One page of the output, in order. `turn` is added to its rotation, in degrees.
+@derive(Copy)
+pub struct Pick {
+    pub source: u32,
+    pub page: u32,
+    pub turn: u32,
+}
+
+/// Opened sources, as parallel lists: a file, its parsed form and its pages.
+pub struct Shelf {
+    pub files: Vec<Vec<u8>>,
+    pub docs: Vec<pdf.Doc>,
+    pub pages: Vec<Vec<pdf.PageInfo>>,
+}
+
+pub struct Assembled {
+    pub bytes: Vec<u8>,
+    pub report: Report,
+}
+
+/// `keep` needs exactly one source and keeps its catalog. Fails unless the result was
+/// read back and every page and kept feature matched its source.
+pub fn assemble(mut shelf: Shelf, picks: Vec<Pick>, keep: bool) -> Assembled fails { pdf.Error, Mismatch } {
+    if picks.len() == 0 || picks.len() > pdf.MAX_PAGES { fail pdf.Error.InvalidPageRange { msg: "no pages" } }
+    if keep && shelf.files.len() != 1 { fail pdf.Error.Unsupported { what: "several documents" } }
+    for i in 0..picks.len() {
+        let source = picks[i].source.to_u64()
+        if source >= shelf.files.len() || picks[i].page.to_u64() >= shelf.pages[source].len() || picks[i].turn % 90u32 != 0u32 {
+            fail pdf.Error.InvalidPageRange { msg: "page does not exist" }
+        }
+    }
+    let layered = layered_source(mut shelf)?
+    let parts: Vec<Graph> = []
+    let next = FIRST_PAGE + picks.len().to_u32() - 1u32
+    for s in 0..shelf.files.len() {
+        let carried = carried_keys(shelf.files.len(), keep, layered == .Some(s))
+        let g = build_part(shelf.files[s].view_of(), mut shelf.docs[s], shelf.pages[s], picks, s.to_u32(), keep, carried, next)?
+        next += g.objs.len().to_u32()
+        parts.push(g)
+    }
+    let bytes = write_assembly(mut shelf, parts, picks, keep, layered, next)?
+    let report = verify_assembly(mut shelf, parts, picks, keep, layered, bytes.view_of())?
+    Assembled { bytes, report }
+}
+
+/// Without its layer settings a page would show layers that were hidden. The settings of one
+/// document can be carried; two sets cannot be joined safely.
+priv fn layered_source(mut shelf: Shelf) -> Option<u64> fails { pdf.Error } {
+    let found: Option<u64> = .None
+    for s in 0..shelf.files.len() {
+        let root = catalog_of(shelf.files[s].view_of(), mut shelf.docs[s])?
+        if lookup(shelf.files[s].view_of(), mut shelf.docs[s], root, "OCProperties")? is .Some(_) {
+            if found is .Some(_) { fail .Unsupported { what: "layers in several documents" } }
+            found = .Some(s)
+        }
+    }
+    found
+}
+
+/// Catalog entries that change how a page looks, for a new catalog. The output color profile
+/// is only right for the document it came with.
+priv fn carried_keys(sources: u64, keep: bool, layered: bool) -> Vec<str> {
+    let keys: Vec<str> = []
+    if keep { return keys }
+    if layered { keys.push("OCProperties") }
+    if sources == 1 { keys.push("OutputIntents") }
+    keys
+}
+
+priv fn catalog_of(data: [u8], mut doc: pdf.Doc) -> pdf.ObjId fails { pdf.Error } {
+    let .Some((num, _)) = doc.root_ref else { fail .InvalidTrailer }
+    pdf.get_obj(data, mut doc, num)?
+}
+
+/// True when some page of the only source is not in the output.
+priv fn is_trimmed(pages: Vec<pdf.PageInfo>, picks: Vec<Pick>, source: u32) -> bool {
+    let used: Vec<bool> = Vec.filled(pages.len(), false)
+    for i in 0..picks.len() {
+        if picks[i].source == source { used[picks[i].page.to_u64()] = true }
+    }
+    for i in 0..used.len() { if !used[i] { return true } }
+    false
+}
+
+/// Catalog keys that are written apart or cannot survive.
+priv fn catalog_skips(trimmed: bool) -> Vec<str> {
+    if trimmed { ["Pages", "PageLabels", "StructTreeRoot", "MarkInfo"] } else { ["Pages", "PageLabels"] }
+}
+
+priv fn page_skips() -> Vec<str> { ["Parent", "Rotate", "MediaBox", "CropBox", "Resources"] }
+
+priv fn entries_without(data: [u8], doc: pdf.Doc, id: pdf.ObjId, skips: Vec<str>) -> Vec<pdf.DictEntry> {
+    let out: Vec<pdf.DictEntry> = []
+    if pdf.arena_get(doc.arena, id) is .Dict { start, len } {
+        for i in 0..len.to_u64() {
+            let entry = doc.arena.entries()[start.to_u64() + i]
+            let skipped = false
+            for k in 0..skips.len() { if key_is(data, doc, entry.key, skips[k]) { skipped = true } }
+            if !skipped { out.push(entry) }
+        }
+    }
+    out
+}
+
+priv fn build_part(
+    data: [u8],
+    mut doc: pdf.Doc,
+    pages: Vec<pdf.PageInfo>,
+    picks: Vec<Pick>,
+    source: u32,
+    keep: bool,
+    carried: Vec<str>,
+    first: u32,
+) -> Graph fails { pdf.Error } {
+    let g = Graph.empty(first)
+    let .Some((root_num, root_gen)) = doc.root_ref else { fail .InvalidTrailer }
+    let root = catalog_of(data, mut doc)?
+    g.reserve(root_num, root_gen, if keep { CATALOG_NUM } else { GONE })
+    for k in 0..picks.len() {
+        if picks[k].source != source { continue }
+        let page = pages[picks[k].page.to_u64()]
+        g.reserve(page.obj_num, page.gen, FIRST_PAGE + k.to_u32())
+    }
+    let trimmed = is_trimmed(pages, picks, source)
+    if trimmed { drop_page_leftovers(data, mut doc, pages, root, mut g)? }
+    if trimmed || !keep { drop_tags(data, mut doc, root, mut g)? }
+    for i in 0..pages.len() {
+        let info = pages[i]
+        if g.is_gone(info.obj_num, info.gen) { continue }
+        let page = pdf.get_obj(data, mut doc, info.obj_num)?
+        visit_entries(data, mut doc, mut g, entries_without(data, doc, page, page_skips()))?
+        if info.inh_mediabox is .Some(id) { visit(data, mut doc, mut g, id, 0)? }
+        if info.inh_cropbox is .Some(id) { visit(data, mut doc, mut g, id, 0)? }
+        if info.inh_resources is .Some(id) { visit(data, mut doc, mut g, id, 0)? }
+    }
+    if keep {
+        visit_entries(data, mut doc, mut g, entries_without(data, doc, root, catalog_skips(trimmed)))?
+        if doc.info_ref is .Some((num, gen)) { g.info = intern(data, mut doc, mut g, num, gen)? }
+    }
+    for i in 0..carried.len() {
+        if pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), root, carried[i]) is .Some(id) { visit(data, mut doc, mut g, id, 0)? }
+    }
+    visit_all(data, mut doc, mut g)?
+    g
+}
+
+priv fn visit_entries(data: [u8], mut doc: pdf.Doc, mut g: Graph, entries: Vec<pdf.DictEntry>) fails { pdf.Error } {
+    for i in 0..entries.len() { visit(data, mut doc, mut g, entries[i].val, 0)? }
+}
+
+/// Marks pages that are not in the output, with their annotations and form fields, so nothing
+/// of a removed page stays hidden in the file.
+priv fn drop_page_leftovers(data: [u8], mut doc: pdf.Doc, pages: Vec<pdf.PageInfo>, root: pdf.ObjId, mut g: Graph) fails { pdf.Error } {
+    let shown: Set<u32> = Set.new()
+    let candidates: Vec<(u32, u16)> = []
+    for i in 0..pages.len() {
+        let info = pages[i]
+        let kept = g.lookup(info.obj_num, info.gen) != 0u32
+        if !kept { g.reserve(info.obj_num, info.gen, GONE) }
+        let page = pdf.get_obj(data, mut doc, info.obj_num)?
+        let .Some(annots) = lookup(data, mut doc, page, "Annots")? else { continue }
+        let .Array { start, len } = pdf.arena_get(doc.arena, annots) else { continue }
+        for k in 0..len.to_u64() {
+            if pdf.arena_get(doc.arena, doc.arena.items()[start.to_u64() + k]) is .Ref { num, gen } {
+                if kept { let _ = shown.insert(num) } else { candidates.push((num, gen)) }
+            }
+        }
+    }
+    for i in 0..candidates.len() {
+        let (num, gen) = candidates[i]
+        if !shown.contains(num) { g.reserve(num, gen, GONE_ITEM) }
+    }
+    let .Some(form) = lookup(data, mut doc, root, "AcroForm")? else { return }
+    let .Some(fields) = lookup(data, mut doc, form, "Fields")? else { return }
+    let seen: Set<u32> = Set.new()
+    let _ = all_fields_gone(data, mut doc, mut g, fields, mut seen, 0)?
+}
+
+/// Marks every field whose widgets are all gone. Returns true when the whole list is gone.
+priv fn all_fields_gone(data: [u8], mut doc: pdf.Doc, mut g: Graph, list: pdf.ObjId, mut seen: Set<u32>, depth: u64) -> bool fails { pdf.Error } {
+    if depth > MAX_FIELD_DEPTH { fail .DepthLimitExceeded }
+    let .Array { start, len } = pdf.arena_get(doc.arena, list) else { return false }
+    let all = len > 0u32
+    for i in 0..len.to_u64() {
+        let item = doc.arena.items()[start.to_u64() + i]
+        let .Ref { num, gen } = pdf.arena_get(doc.arena, item) else {
+            all = false
+            continue
+        }
+        if g.is_gone(num, gen) { continue }
+        if !seen.insert(num) {
+            all = false
+            continue
+        }
+        let field = pdf.resolve_obj(data, mut doc, item)?
+        let gone = false
+        if lookup(data, mut doc, field, "Kids")? is .Some(kids) {
+            gone = all_fields_gone(data, mut doc, mut g, kids, mut seen, depth + 1)?
+        }
+        if gone { g.reserve(num, gen, GONE_ITEM) } else { all = false }
+    }
+    all
+}
+
+/// Accessibility tags describe the whole document and can repeat its text, so they are only
+/// kept when every page is.
+priv fn drop_tags(data: [u8], mut doc: pdf.Doc, root: pdf.ObjId, mut g: Graph) fails { pdf.Error } {
+    let queue: Vec<pdf.ObjId> = []
+    if pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), root, "StructTreeRoot") is .Some(id) { queue.push(id) }
+    let head: u64 = 0
+    while head < queue.len() {
+        let id = queue[head]
+        head += 1
+        match pdf.arena_get(doc.arena, id) {
+            .Ref { num, gen } => {
+                if g.is_gone(num, gen) || g.lookup(num, gen) != 0u32 { continue }
+                g.reserve(num, gen, GONE)
+                queue.push(pdf.resolve_obj(data, mut doc, id)?)
+            },
+            .Array { start, len } => {
+                for i in 0..len.to_u64() { queue.push(doc.arena.items()[start.to_u64() + i]) }
+            },
+            .Dict { .. } => {
+                if pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), id, "K") is .Some(kids) { queue.push(kids) }
+            },
+            _ => {},
+        }
+    }
+}
+
+/// Rotation of an output page, or none when nothing has to be written.
+priv fn turned(info: pdf.PageInfo, turn: u32) -> Option<i64> {
+    if turn == 0u32 { return info.inh_rotate }
+    let start = info.inh_rotate ?? 0
+    if start % 90 != 0 { return .Some(start) }
+    .Some((((start % 360) + 360) % 360 + turn.to_i64()) % 360)
+}
+
+priv fn write_page(mut buf: std.bytes.Bytes, data: [u8], mut doc: pdf.Doc, g: Graph, n: Numbering, info: pdf.PageInfo, turn: u32) fails { pdf.Error } {
+    let page = pdf.get_obj(data, mut doc, info.obj_num)?
+    buf.push_str("<<")
+    write_entries(mut buf, data, doc, g, n, entries_without(data, doc, page, page_skips()))?
+    write_optional(mut buf, data, doc, g, n, "MediaBox", info.inh_mediabox)?
+    write_optional(mut buf, data, doc, g, n, "CropBox", info.inh_cropbox)?
+    write_optional(mut buf, data, doc, g, n, "Resources", info.inh_resources)?
+    if turned(info, turn) is .Some(angle) {
+        buf.push_str("/Rotate ")
+        buf.push_i64(angle)
+    }
+    buf.push_str("/Parent ")
+    buf.push_u64(TREE_NUM.to_u64())
+    buf.push_str(" 0 R>>")
+}
+
+priv fn write_entries(mut buf: std.bytes.Bytes, data: [u8], doc: pdf.Doc, g: Graph, n: Numbering, entries: Vec<pdf.DictEntry>) fails { pdf.Error } {
+    for i in 0..entries.len() {
+        write_name(mut buf, span_bytes(data, doc, entries[i].key))
+        write_value(mut buf, data, doc, g, n, entries[i].val, 1)?
+    }
+}
+
+priv fn write_optional(mut buf: std.bytes.Bytes, data: [u8], doc: pdf.Doc, g: Graph, n: Numbering, key: str, value: Option<pdf.ObjId>) fails { pdf.Error } {
+    if value is .Some(id) {
+        write_name(mut buf, key)
+        write_value(mut buf, data, doc, g, n, id, 1)?
+    }
+}
+
+priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, keep: bool, layered: Option<u64>, count: u32) -> Vec<u8> fails { pdf.Error } {
+    let version = shelf.docs[0].version
+    let layout: Layout = .Classic
+    let size: u64 = 0
+    for s in 0..shelf.docs.len() {
+        let other = shelf.docs[s].version
+        if other.major > version.major || (other.major == version.major && other.minor > version.minor) { version = other }
+        if shelf.docs[s].has_xref_stream { layout = .Compact }
+        size += shelf.files[s].len()
+    }
+    let n = Numbering.direct()
+    let o = Output.new(count, size, version, layout)
+
+    begin_object(mut o, CATALOG_NUM)
+    if keep {
+        let data = shelf.files[0].view_of()
+        let root = catalog_of(data, mut shelf.docs[0])?
+        let trimmed = is_trimmed(shelf.pages[0], picks, 0)
+        o.buf.push_str("<<")
+        write_entries(mut o.buf, data, shelf.docs[0], parts[0], n, entries_without(data, shelf.docs[0], root, catalog_skips(trimmed)))?
+        write_labels(mut o.buf, read_labels(data, mut shelf.docs[0], root, shelf.pages[0].len())?, picks)
+    } else {
+        o.buf.push_str("<</Type/Catalog")
+        for s in 0..parts.len() {
+            let data = shelf.files[s].view_of()
+            let root = catalog_of(data, mut shelf.docs[s])?
+            let carried = carried_keys(parts.len(), keep, layered == .Some(s))
+            for i in 0..carried.len() {
+                let value = pdf.dict_get(data, shelf.docs[s].arena, shelf.docs[s].objstm_pool.view_of(), root, carried[i])
+                write_optional(mut o.buf, data, shelf.docs[s], parts[s], n, carried[i], value)?
+            }
+        }
+    }
+    o.buf.push_str("/Pages 2 0 R>>\nendobj\n")
+
+    begin_object(mut o, TREE_NUM)
+    o.buf.push_str("<</Type/Pages/Count ")
+    o.buf.push_u64(picks.len())
+    o.buf.push_str("/Kids[")
+    for k in 0..picks.len() {
+        if k > 0 { o.buf.push_str(" ") }
+        o.buf.push_u64(FIRST_PAGE.to_u64() + k)
+        o.buf.push_str(" 0 R")
+    }
+    o.buf.push_str("]>>\nendobj\n")
+
+    for k in 0..picks.len() {
+        let s = picks[k].source.to_u64()
+        begin_object(mut o, FIRST_PAGE + k.to_u32())
+        write_page(mut o.buf, shelf.files[s].view_of(), mut shelf.docs[s], parts[s], n, shelf.pages[s][picks[k].page.to_u64()], picks[k].turn)?
+        o.buf.push_str("\nendobj\n")
+        check_size(o.buf)?
+    }
+    for s in 0..parts.len() { write_part(mut o, shelf.files[s].view_of(), shelf.docs[s], parts[s], n, layout)? }
+    let id: Vec<u8> = if keep { source_file_id(shelf.files[0].view_of(), shelf.docs[0]) } else { [] }
+    finish_output(mut o, Trailer { root: CATALOG_NUM, info: parts[0].info, id }, layout)?
+    o.buf.into_vec()
+}
+
+priv fn write_part(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, n: Numbering, layout: Layout) fails { pdf.Error } {
+    let loose: Vec<u32> = []
+    for i in 0..g.objs.len() {
+        let num = g.first + (i + 1).to_u32()
+        if pdf.arena_get(doc.arena, g.objs[i]) is .Stream { dict, data_start, data_len, .. } {
+            begin_object(mut o, num)
+            write_stream(mut o.buf, data, doc, g, n, dict, data[data_start..(data_start + data_len)], Edit.Keep)?
+            o.buf.push_str("\nendobj\n")
+        } else if layout is .Compact {
+            loose.push(num)
+        } else {
+            begin_object(mut o, num)
+            write_value(mut o.buf, data, doc, g, n, g.objs[i], 0)?
+            o.buf.push_str("\nendobj\n")
+        }
+        check_size(o.buf)?
+    }
+    write_object_streams(mut o, data, doc, g, n, loose)?
+}
+
+/// Reads the output back and compares each page, and the kept catalog, with its source.
+priv fn verify_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, keep: bool, layered: Option<u64>, out: [u8]) -> Report fails { pdf.Error, Mismatch } {
+    let after = pdf.parse_doc(out)?
+    let written = pdf.collect_pages_strict(out, mut after)?
+    if written.len() != picks.len() { fail Mismatch.Count }
+    let root = catalog_of(out, mut after)?
+    let nothing = Plan { edits: [] }
+    for s in 0..parts.len() {
+        let data = shelf.files[s].view_of()
+        let w = Walk.new()
+        for k in 0..picks.len() {
+            if picks[k].source.to_u64() == s { w.expect(shelf.pages[s][picks[k].page.to_u64()].obj_num, written[k].obj_num) }
+        }
+        if keep {
+            let .Some((num, _)) = shelf.docs[s].root_ref else { fail Mismatch.Count }
+            let .Some((new, _)) = after.root_ref else { fail Mismatch.Count }
+            w.expect(num, new)
+        }
+        for k in 0..picks.len() {
+            if picks[k].source.to_u64() != s { continue }
+            let info = shelf.pages[s][picks[k].page.to_u64()]
+            let x = pdf.get_obj(data, mut shelf.docs[s], info.obj_num)?
+            let y = pdf.get_obj(out, mut after, written[k].obj_num)?
+            compare_entries(data, mut shelf.docs[s], parts[s], out, mut after, mut w, x, y, page_skips())?
+            compare_optional(data, mut shelf.docs[s], parts[s], out, mut after, mut w, info.inh_mediabox, written[k].inh_mediabox)?
+            compare_optional(data, mut shelf.docs[s], parts[s], out, mut after, mut w, info.inh_cropbox, written[k].inh_cropbox)?
+            compare_optional(data, mut shelf.docs[s], parts[s], out, mut after, mut w, info.inh_resources, written[k].inh_resources)?
+            if (written[k].inh_rotate ?? 0) != (turned(info, picks[k].turn) ?? 0) { fail Mismatch.Value }
+        }
+        let old_root = catalog_of(data, mut shelf.docs[s])?
+        if keep {
+            let trimmed = is_trimmed(shelf.pages[s], picks, 0)
+            compare_entries(data, mut shelf.docs[s], parts[s], out, mut after, mut w, old_root, root, catalog_skips(trimmed))?
+            let old_info = shelf.docs[s].info_ref
+            let new_info = after.info_ref
+            pair_trailer(data, mut shelf.docs[s], parts[s], out, mut after, mut w, old_info, new_info)?
+            let old_labels = read_labels(data, mut shelf.docs[s], old_root, shelf.pages[s].len())?
+            let new_labels = read_labels(out, mut after, root, picks.len())?
+            compare_labels(old_labels, new_labels, picks)?
+        }
+        let carried = carried_keys(parts.len(), keep, layered == .Some(s))
+        for i in 0..carried.len() {
+            let x = pdf.dict_get(data, shelf.docs[s].arena, shelf.docs[s].objstm_pool.view_of(), old_root, carried[i])
+            let y = pdf.dict_get(out, after.arena, after.objstm_pool.view_of(), root, carried[i])
+            compare_optional(data, mut shelf.docs[s], parts[s], out, mut after, mut w, x, y)?
+        }
+        compare_queue(data, mut shelf.docs[s], parts[s], nothing, out, mut after, mut w)?
+    }
+    let graph = build_graph(out, mut after)?
+    inspect(out, mut after, graph)?
+}
+
+priv fn compare_entries(
+    a: [u8], mut da: pdf.Doc, g: Graph, b: [u8], mut db: pdf.Doc, mut w: Walk, x: pdf.ObjId, y: pdf.ObjId, skips: Vec<str>,
+) fails { pdf.Error, Mismatch } {
+    let xs = entries_without(a, da, x, skips)
+    let ys = entries_without(b, db, y, skips)
+    if xs.len() != ys.len() { fail Mismatch.Count }
+    for i in 0..xs.len() {
+        if !std.bytes.eq(span_bytes(a, da, xs[i].key), span_bytes(b, db, ys[i].key)) { fail Mismatch.Key }
+        compare_value(a, mut da, g, b, mut db, mut w, xs[i].val, ys[i].val, 1)?
+    }
+}
+
+priv fn compare_optional(
+    a: [u8], mut da: pdf.Doc, g: Graph, b: [u8], mut db: pdf.Doc, mut w: Walk, x: Option<pdf.ObjId>, y: Option<pdf.ObjId>,
+) fails { pdf.Error, Mismatch } {
+    match (x, y) {
+        (.Some(p), .Some(q)) => compare_value(a, mut da, g, b, mut db, mut w, p, q, 1)?,
+        (.None, .None) => {},
+        _ => fail Mismatch.Count,
+    }
+}

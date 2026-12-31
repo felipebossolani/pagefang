@@ -2,7 +2,8 @@
 ///
 /// A session owns its bytes. The host copies the file in and the result out in
 /// chunks, so neither side ever needs a second full-size buffer. The order is:
-/// new, push..., open, then round_trip, or shrink_start, shrink_step..., finish.
+/// new, push..., open, then round_trip, or shrink_start, shrink_step..., finish, or
+/// attach..., then pick... and assemble as many times as needed.
 namespace pdfang
 
 pub const OK: u32 = 0
@@ -28,6 +29,10 @@ pub struct Session {
     priv report: Report,
     priv opened: Option<Opened>,
     priv job: Option<Job>,
+    /// Filled by the first `pdfang_attach` or `pdfang_pick`, which end the use of `opened`.
+    priv shelf: Shelf,
+    priv picks: Vec<Pick>,
+    priv result: Report,
 }
 
 pub fn status_of(e: pdf.Error) -> u32 {
@@ -66,6 +71,9 @@ pub fn pdfang_new(size: u32) -> u64 {
         report: Report { pages: 0, objects: 0, streams: 0, flags: 0 },
         opened: .None,
         job: .None,
+        shelf: Shelf { files: [], docs: [], pages: [] },
+        picks: [],
+        result: Report { pages: 0, objects: 0, streams: 0, flags: 0 },
     }
     match std.hot.try_box_new(move session) {
         .Ok(handle) => handle,
@@ -185,6 +193,74 @@ priv fn run_shrink_finish(mut s: Session) -> u32 {
     status
 }
 
+/// Moves the open document of `s` to the shelf, as the next source.
+priv fn shelve(mut s: Session, mut shelf: Shelf) -> u32 {
+    let .Some(o) = std.mem.replace(mut s.opened, .None) else { return ERR_SESSION }
+    let data = std.mem.replace<Vec<u8>>(mut s.input, [])
+    try {
+        let pages = pdf.collect_pages(data.view_of(), mut o.doc)?
+        shelf.files.push(move data)
+        shelf.docs.push(move o.doc)
+        shelf.pages.push(move pages)
+        OK
+    } catch { e => status_of(e) }
+}
+
+priv fn start_shelf(mut s: Session) -> u32 {
+    if s.shelf.files.len() > 0 { return OK }
+    let shelf = Shelf { files: [], docs: [], pages: [] }
+    let status = shelve(mut s, mut shelf)
+    s.shelf = move shelf
+    status
+}
+
+/// Adds the open document of `other` as the next source and ends that session.
+@export("pdfang_attach")
+pub fn pdfang_attach(handle: u64, other: u64) -> u32 {
+    if handle == other { return ERR_SESSION }
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return ERR_SESSION }
+    let status = start_shelf(mut s)
+    if status == OK {
+        status = match std.hot.try_box_take<Session>(other) {
+            .Some(added) => shelve(mut added, mut s.shelf),
+            .None => ERR_SESSION,
+        }
+    }
+    let _ = std.hot.try_box_put<Session>(handle, move s)
+    status
+}
+
+/// Adds one page to the next output. Pages count from 0; `turn` is 0, 90, 180 or 270.
+@export("pdfang_pick")
+pub fn pdfang_pick(handle: u64, source: u32, page: u32, turn: u32) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s =>
+        let status = start_shelf(mut s)
+        if status == OK { s.picks.push(Pick { source, page, turn }) }
+        status
+    } ?? ERR_SESSION
+}
+
+/// Writes and verifies a document with the picked pages, and clears the picks.
+/// `keep` is 1 to keep the document around the pages, which needs a single source.
+@export("pdfang_assemble")
+pub fn pdfang_assemble(handle: u64, keep: u32) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_assemble(mut s, keep == 1u32) } ?? ERR_SESSION
+}
+
+priv fn run_assemble(mut s: Session, keep: bool) -> u32 {
+    let picks = std.mem.replace<Vec<Pick>>(mut s.picks, [])
+    s.output = []
+    try {
+        let made = assemble(mut s.shelf, picks, keep)?
+        s.result = made.report
+        s.output = move made.bytes
+        OK
+    } catch {
+        Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
+        e => status_of(e),
+    }
+}
+
 @export("pdfang_output_len")
 pub fn pdfang_output_len(handle: u64) -> u32 {
     std.hot.try_with_box<Session, u32>(handle) { s => s.output.len().to_u32() } ?? 0
@@ -204,7 +280,8 @@ pub fn pdfang_pull(handle: u64, at: u32, mut dst: [u8]) -> u32 {
 
 /// Fields: 0 pages, 1 objects, 2 streams, 3 feature flags, 4 steps done, 5 steps in
 /// total, 6 images, 7 images changed, 8 image bytes before, 9 after, 10 merged objects,
-/// 11 number of the page whose images changed the most (0 when none did).
+/// 11 number of the page whose images changed the most (0 when none did), 12 pages and
+/// 13 feature flags of the last assembled output.
 @export("pdfang_report")
 pub fn pdfang_report(handle: u64, field: u32) -> u32 {
     std.hot.try_with_box<Session, u32>(handle) { s => read_field(s, field) } ?? 0
@@ -216,6 +293,8 @@ priv fn read_field(s: Session, field: u32) -> u32 {
         1 => return s.report.objects,
         2 => return s.report.streams,
         3 => return s.report.flags,
+        12 => return s.result.pages,
+        13 => return s.result.flags,
         _ => {},
     }
     if s.job is .Some(job) {

@@ -28,6 +28,12 @@ pub fn Plan.unchanged(g: Graph) -> Plan {
 pub struct Numbering {
     pub numbers: Vec<u32>,
     pub count: u32,
+    /// Graph numbers are already final.
+    priv direct: bool,
+}
+
+pub fn Numbering.direct() -> Numbering {
+    Numbering { numbers: [], count: 0, direct: true }
 }
 
 pub fn Numbering.new(g: Graph, plan: Plan) -> Numbering {
@@ -42,12 +48,12 @@ pub fn Numbering.new(g: Graph, plan: Plan) -> Numbering {
         // Targets are always kept objects, so one step is enough.
         if plan.edits[i] is .SameAs(target) { numbers[i] = numbers[target.to_u64() - 1] }
     }
-    Numbering { numbers, count }
+    Numbering { numbers, count, direct: false }
 }
 
 /// Final number of graph object `num`; 0 stays 0 (null).
 pub fn Numbering.of(n: Numbering, num: u32) -> u32 {
-    if num == 0u32 { 0 } else { n.numbers[num.to_u64() - 1] }
+    if num == 0u32 || n.direct { num } else { n.numbers[num.to_u64() - 1] }
 }
 
 /// True when `edit` writes its own value for this stream dictionary key.
