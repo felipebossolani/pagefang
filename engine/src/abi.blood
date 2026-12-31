@@ -1,7 +1,8 @@
 /// WebAssembly surface. Returns only codes and numbers; all wording lives in the web app.
 ///
 /// A session owns its bytes. The host copies the file in and the result out in
-/// chunks, so neither side ever needs a second full-size buffer.
+/// chunks, so neither side ever needs a second full-size buffer. The order is:
+/// new, push..., open, then round_trip, or shrink_start, shrink_step..., finish.
 namespace vampdf
 
 pub const OK: u32 = 0
@@ -13,11 +14,20 @@ pub const ERR_UNSUPPORTED: u32 = 5
 /// The engine read its own output back and it did not match the source.
 pub const ERR_VERIFY: u32 = 6
 pub const ERR_SESSION: u32 = 7
+/// Not an error: the result would not be smaller, so there is no output.
+pub const ALREADY_LEAN: u32 = 8
+
+priv struct Opened {
+    priv doc: pdf.Doc,
+    priv graph: Graph,
+}
 
 pub struct Session {
     priv input: Vec<u8>,
     priv output: Vec<u8>,
     priv report: Report,
+    priv opened: Option<Opened>,
+    priv job: Option<Job>,
 }
 
 pub fn status_of(e: pdf.Error) -> u32 {
@@ -29,17 +39,22 @@ pub fn status_of(e: pdf.Error) -> u32 {
     }
 }
 
-/// Rewrites a document and proves that nothing was lost before returning it.
-pub fn round_trip(data: [u8]) -> (Vec<u8>, Report) fails { pdf.Error, Mismatch } {
-    let doc = pdf.parse_doc(data)?
-    let g = build_graph(data, mut doc)?
-    let report = inspect(data, mut doc, g)?
-    let out = write_document(data, doc, g, source_layout(doc))?
+/// Writes the document and proves that only the planned changes happened.
+pub fn write_verified(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    plan: Plan,
+    layout: Layout,
+    report: Report,
+) -> Vec<u8> fails { pdf.Error, Mismatch } {
+    let out = write_document(data, doc, g, plan, layout)?
     let after = pdf.parse_doc(out.view_of())?
-    compare_documents(data, mut doc, out.view_of(), mut after)?
+    compare_documents(data, mut doc, g, plan, out.view_of(), mut after)?
     let after_graph = build_graph(out.view_of(), mut after)?
-    if inspect(out.view_of(), mut after, after_graph)? != report { fail Mismatch.Count }
-    (out, report)
+    let seen = inspect(out.view_of(), mut after, after_graph)?
+    if seen.pages != report.pages || seen.flags != report.flags { fail Mismatch.Count }
+    out
 }
 
 @export("vampdf_new")
@@ -49,6 +64,8 @@ pub fn vampdf_new(size: u32) -> u64 {
         input: Vec.with_capacity<u8>(size.to_u64()),
         output: [],
         report: Report { pages: 0, objects: 0, streams: 0, flags: 0 },
+        opened: .None,
+        job: .None,
     }
     match std.hot.try_box_new(move session) {
         .Ok(handle) => handle,
@@ -68,21 +85,104 @@ pub fn vampdf_push(handle: u64, chunk: [u8]) -> u32 {
     } ?? ERR_SESSION
 }
 
+/// Parses the file and fills the report. Nothing is changed yet.
+@export("vampdf_open")
+pub fn vampdf_open(handle: u64) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_open(mut s) } ?? ERR_SESSION
+}
+
+priv fn run_open(mut s: Session) -> u32 {
+    try {
+        let doc = pdf.parse_doc(s.input.view_of())?
+        let graph = build_graph(s.input.view_of(), mut doc)?
+        s.report = inspect(s.input.view_of(), mut doc, graph)?
+        s.opened = .Some(Opened { doc, graph })
+        OK
+    } catch { e => status_of(e) }
+}
+
+/// Rewrites without changing anything. Used to test the writer on its own.
 @export("vampdf_round_trip")
 pub fn vampdf_round_trip(handle: u64) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_round_trip(mut s) } ?? ERR_SESSION
 }
 
 priv fn run_round_trip(mut s: Session) -> u32 {
+    let .Some(o) = std.mem.replace(mut s.opened, .None) else { return ERR_SESSION }
+    let plan = Plan.unchanged(o.graph)
     try {
-        let (out, report) = round_trip(s.input.view_of())?
-        s.output = move out
-        s.report = report
+        s.output = write_verified(s.input.view_of(), mut o.doc, o.graph, plan, source_layout(o.doc), s.report)?
         OK
     } catch {
         Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
         e => status_of(e),
     }
+}
+
+/// `strength`: 0 lossless, 1 about 150 dpi, 2 about 100 dpi.
+@export("vampdf_shrink_start")
+pub fn vampdf_shrink_start(handle: u64, strength: u32) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_shrink_start(mut s, strength) } ?? ERR_SESSION
+}
+
+priv fn run_shrink_start(mut s: Session, code: u32) -> u32 {
+    let strength: Strength = match code {
+        0 => .Nibble,
+        1 => .Bite,
+        2 => .Drain,
+        _ => return ERR_SESSION,
+    }
+    let .Some(o) = std.mem.replace(mut s.opened, .None) else { return ERR_SESSION }
+    let status = try {
+        s.job = .Some(start_shrink(s.input.view_of(), mut o.doc, o.graph, strength)?)
+        OK
+    } catch { e => status_of(e) }
+    s.opened = .Some(o)
+    status
+}
+
+/// Handles one stream. `vampdf_report` fields 4 and 5 give the progress.
+@export("vampdf_shrink_step")
+pub fn vampdf_shrink_step(handle: u64) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_shrink_step(mut s) } ?? ERR_SESSION
+}
+
+priv fn run_shrink_step(mut s: Session) -> u32 {
+    let .Some(o) = std.mem.replace(mut s.opened, .None) else { return ERR_SESSION }
+    let .Some(job) = std.mem.replace(mut s.job, .None) else { return ERR_SESSION }
+    let status = try {
+        let _ = step_shrink(s.input.view_of(), mut o.doc, o.graph, mut job)?
+        OK
+    } catch { e => status_of(e) }
+    s.opened = .Some(o)
+    s.job = .Some(job)
+    status
+}
+
+/// Writes and verifies the smaller file, or reports that it is already lean.
+@export("vampdf_shrink_finish")
+pub fn vampdf_shrink_finish(handle: u64) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_shrink_finish(mut s) } ?? ERR_SESSION
+}
+
+priv fn run_shrink_finish(mut s: Session) -> u32 {
+    let .Some(o) = std.mem.replace(mut s.opened, .None) else { return ERR_SESSION }
+    let .Some(job) = std.mem.replace(mut s.job, .None) else { return ERR_SESSION }
+    if job.next < job.queue.len() { return ERR_SESSION }
+    let status = try {
+        let layout = shrink_layout(o.doc, s.report)
+        s.output = write_verified(s.input.view_of(), mut o.doc, o.graph, job.plan, layout, s.report)?
+        OK
+    } catch {
+        Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
+        e => status_of(e),
+    }
+    s.job = .Some(job)
+    if status == OK && s.output.len() >= s.input.len() {
+        s.output = []
+        return ALREADY_LEAN
+    }
+    status
 }
 
 @export("vampdf_output_len")
@@ -102,18 +202,36 @@ pub fn vampdf_pull(handle: u64, at: u32, mut dst: [u8]) -> u32 {
     copied
 }
 
-/// Fields: 0 pages, 1 objects, 2 streams, 3 feature flags.
+/// Fields: 0 pages, 1 objects, 2 streams, 3 feature flags, 4 steps done, 5 steps in
+/// total, 6 images, 7 images changed, 8 image bytes before, 9 after, 10 merged objects,
+/// 11 number of the page whose images changed the most (0 when none did).
 @export("vampdf_report")
 pub fn vampdf_report(handle: u64, field: u32) -> u32 {
-    std.hot.try_with_box<Session, u32>(handle) { s =>
-        match field {
-            0 => s.report.pages,
-            1 => s.report.objects,
-            2 => s.report.streams,
-            3 => s.report.flags,
+    std.hot.try_with_box<Session, u32>(handle) { s => read_field(s, field) } ?? 0
+}
+
+priv fn read_field(s: Session, field: u32) -> u32 {
+    match field {
+        0 => return s.report.pages,
+        1 => return s.report.objects,
+        2 => return s.report.streams,
+        3 => return s.report.flags,
+        _ => {},
+    }
+    if s.job is .Some(job) {
+        return match field {
+            4 => job.next.to_u32(),
+            5 => job.queue.len().to_u32(),
+            6 => job.tally.images,
+            7 => job.tally.images_changed,
+            8 => job.tally.image_bytes_before.to_u32(),
+            9 => job.tally.image_bytes_after.to_u32(),
+            10 => job.tally.merged,
+            11 => most_changed_page(job, s.report.pages),
             _ => 0,
         }
-    } ?? 0
+    }
+    0
 }
 
 @export("vampdf_drop")

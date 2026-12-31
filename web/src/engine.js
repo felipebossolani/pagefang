@@ -9,6 +9,10 @@ export const Status = Object.freeze({
   UNSUPPORTED: 5,
   VERIFY: 6,
   SESSION: 7,
+  /** The result would not be smaller. Keep the original. */
+  LEAN: 8,
+  /** The file is signed and the caller did not confirm. Raised here, not by the engine. */
+  SIGNED: 9,
 });
 
 export const Feature = Object.freeze({
@@ -27,6 +31,8 @@ export const Feature = Object.freeze({
   JAVASCRIPT: 4096,
   XFA: 8192,
 });
+
+export const Strength = Object.freeze({ NIBBLE: 0, BITE: 1, DRAIN: 2 });
 
 const CHUNK = 1 << 20;
 
@@ -57,9 +63,37 @@ export class Engine {
     return this.x.memory.buffer.byteLength;
   }
 
+  /** Reads the document without changing it. */
+  inspect(input) {
+    return this.#session(input, (handle) => this.#open(handle));
+  }
+
+  /**
+   * Shrinks a document. `onProgress({ done, total, imageBytesBefore, imageBytesAfter })` runs after
+   * every stream. Returns { bytes, report, tally }, or bytes === null when the file is already lean.
+   */
+  shrink(input, strength, { allowSigned = false, onProgress = () => {} } = {}) {
+    return this.#session(input, (handle) => {
+      const report = this.#open(handle);
+      if (report.flags & Feature.SIGNATURE && !allowSigned) throw new EngineError(Status.SIGNED);
+      this.#check(this.x.vampdf_shrink_start(handle, strength));
+      for (let state = this.#progress(handle); state.done < state.total; ) {
+        this.#check(this.x.vampdf_shrink_step(handle));
+        state = this.#progress(handle);
+        onProgress(state);
+      }
+      const status = this.x.vampdf_shrink_finish(handle);
+      const tally = this.#tally(handle);
+      if (status === Status.LEAN) return { bytes: null, report, tally };
+      this.#check(status);
+      return { bytes: this.#pull(handle), report, tally };
+    });
+  }
+
   /** Rewrites the whole document, verified by the engine. Returns { bytes, report }. */
   roundTrip(input) {
     return this.#session(input, (handle) => {
+      this.#open(handle);
       this.#check(this.x.vampdf_round_trip(handle));
       return { bytes: this.#pull(handle), report: this.#report(handle) };
     });
@@ -85,12 +119,31 @@ export class Engine {
     }
   }
 
+  #open(handle) {
+    this.#check(this.x.vampdf_open(handle));
+    return this.#report(handle);
+  }
+
+  #field(handle, n) {
+    return this.x.vampdf_report(handle, n) >>> 0;
+  }
+
+  #progress(handle) {
+    const field = (n) => this.#field(handle, n);
+    return { done: field(4), total: field(5), imageBytesBefore: field(8), imageBytesAfter: field(9) };
+  }
+
+  #tally(handle) {
+    const field = (n) => this.#field(handle, n);
+    return { images: field(6), imagesChanged: field(7), imageBytesBefore: field(8), imageBytesAfter: field(9), merged: field(10), mostChangedPage: field(11) };
+  }
+
   #check(status) {
     if (status !== Status.OK) throw new EngineError(status);
   }
 
   #report(handle) {
-    const field = (n) => this.x.vampdf_report(handle, n) >>> 0;
+    const field = (n) => this.#field(handle, n);
     return { pages: field(0), objects: field(1), streams: field(2), flags: field(3) };
   }
 

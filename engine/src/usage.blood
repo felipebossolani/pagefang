@@ -1,0 +1,490 @@
+/// Finds how large every image is drawn, by following page content streams and
+/// nested Form XObjects. Anything it cannot follow is reported as not measurable,
+/// so the caller leaves those images alone.
+namespace vampdf
+
+priv const CONTENT_BUDGET: u64 = 134_217_728
+priv const MAX_FORM_DEPTH: u64 = 24
+priv const MAX_SAVED_STATES: u64 = 4096
+
+/// Linear part of a transform. Translation does not change an image's size.
+@derive(Copy)
+priv struct Scale {
+    priv a: f64,
+    priv b: f64,
+    priv c: f64,
+    priv d: f64,
+}
+
+@derive(Copy)
+pub struct Extent {
+    /// Largest drawn width and height in points. Zero means never seen drawn.
+    pub w: f64,
+    pub h: f64,
+    /// Used somewhere the scan does not follow (patterns, annotations, thumbnails).
+    pub pinned: bool,
+    /// Index of the page where it is drawn largest.
+    pub page: u32,
+}
+
+priv struct Scan {
+    priv extents: Vec<Extent>,
+    /// XObject dictionaries whose every use was followed.
+    priv followed: Set<pdf.ObjId>,
+    /// XObject dictionaries behind content that could not be read.
+    priv unread: Set<pdf.ObjId>,
+    /// Streams that were run as page content or as a form.
+    priv ran: Set<pdf.ObjId>,
+    priv budget: u64,
+    /// Index of the page being followed.
+    priv page: u32,
+}
+
+/// Extent per graph number (`extents[n - 1]`).
+pub fn measure_images(data: [u8], mut doc: pdf.Doc, g: Graph) -> Vec<Extent> fails { pdf.Error } {
+    let s = Scan {
+        extents: Vec.filled(g.objs.len(), Extent { w: 0.0, h: 0.0, pinned: false, page: 0 }),
+        followed: Set.new(),
+        unread: Set.new(),
+        ran: Set.new(),
+        budget: CONTENT_BUDGET,
+        page: 0,
+    }
+    let pages = pdf.collect_pages(data, mut doc)?
+    let finished = for i in 0..pages.len() {
+        s.page = i.to_u32()
+        let page = pdf.get_obj(data, mut doc, pages[i].obj_num)?
+        let unit: f64 = 1.0
+        if lookup(data, mut doc, page, "UserUnit")? is .Some(id) { unit = number_of(data, doc, id) ?? 1.0 }
+        let resources: Option<pdf.ObjId> = match pages[i].inh_resources {
+            .Some(id) => .Some(pdf.resolve_obj(data, mut doc, id)?),
+            .None => .None,
+        }
+        let parts: Vec<pdf.ObjId> = []
+        if lookup(data, mut doc, page, "Contents")? is .Some(contents) {
+            if pdf.arena_get(doc.arena, contents) is .Array { start, len } {
+                for k in 0..len.to_u64() {
+                    let item = doc.arena.items()[start.to_u64() + k]
+                    parts.push(pdf.resolve_obj(data, mut doc, item)?)
+                }
+            } else {
+                parts.push(contents)
+            }
+        }
+        let base = Scale { a: unit, b: 0.0, c: 0.0, d: unit }
+        if !follow(data, mut doc, g, mut s, parts, resources, base, 0)? {
+            break false
+        }
+    } else { true }
+    if !finished {
+        for i in 0..s.extents.len() { s.extents[i].pinned = true }
+        return s.extents
+    }
+    for i in 0..g.objs.len() { pin_other_uses(data, doc, g, mut s, g.objs[i], 0) }
+    let seen: Set<pdf.ObjId> = Set.new()
+    for i in 0..g.objs.len() {
+        // Patterns, annotation appearances and Type 3 glyphs draw at sizes the scan never saw.
+        let id = g.objs[i]
+        let hidden = match pdf.arena_get(doc.arena, id) {
+            .Stream { .. } => !s.ran.contains(id),
+            .Dict { .. } => lookup(data, mut doc, id, "CharProcs")? is .Some(_),
+            _ => false,
+        }
+        if hidden { pin_resources(data, mut doc, g, mut s, id, mut seen, 0)? }
+    }
+    share_with_masks(data, doc, g, mut s)
+    s.extents
+}
+
+/// Runs content streams as one program. Returns false when the work budget is spent.
+priv fn follow(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    mut s: Scan,
+    parts: Vec<pdf.ObjId>,
+    resources: Option<pdf.ObjId>,
+    base: Scale,
+    depth: u64,
+) -> bool fails { pdf.Error } {
+    let xobjects: Option<pdf.ObjId> = .None
+    if resources is .Some(id) { xobjects = lookup(data, mut doc, id, "XObject")? }
+    let program = std.bytes.Bytes.new()
+    let readable = depth < MAX_FORM_DEPTH
+    for i in 0..parts.len() {
+        if !readable { break }
+        let .Stream { dict, data_start, data_len, .. } = pdf.arena_get(doc.arena, parts[i]) else { continue }
+        let _ = s.ran.insert(parts[i])
+        let raw = data[data_start..(data_start + data_len)]
+        match try pdf.decode_stream_with_dict(data, doc.arena, doc.objstm_pool.view_of(), dict, raw, s.budget) {
+            .Ok(bytes) => {
+                if bytes.len() + 1 > s.budget { return false }
+                s.budget -= bytes.len() + 1
+                program.push_bytes(bytes.view_of())
+                program.push_byte('\n')
+            },
+            .Err(e) => {
+                if e is .LimitExceeded { .. } { return false }
+                readable = false
+            },
+        }
+    }
+    if s.budget < 64 { return false }
+    s.budget -= 64
+    if readable {
+        match interpret(data, mut doc, g, mut s, program.view_of(), resources, xobjects, base, depth)? {
+            .Done => {},
+            .Unreadable => readable = false,
+            .OutOfBudget => return false,
+        }
+    }
+    if xobjects is .Some(id) {
+        if readable { let _ = s.followed.insert(id) } else { let _ = s.unread.insert(id) }
+    }
+    true
+}
+
+@derive(Copy)
+priv enum Ending { Done, Unreadable, OutOfBudget }
+
+priv fn is_space(b: u8) -> bool { b == 32u8 || b == 10u8 || b == 13u8 || b == 9u8 || b == 12u8 || b == 0u8 }
+
+priv fn is_regular(b: u8) -> bool {
+    !(is_space(b) || b == '(' || b == ')' || b == '<' || b == '>' || b == '[' || b == ']' || b == '{' || b == '}' || b == '/' || b == '%')
+}
+
+/// Lenient PDF number: stops at the first byte that does not belong.
+pub fn parse_number(text: [u8]) -> f64 {
+    let at: u64 = 0
+    let negative = false
+    while at < text.len() && (text[at] == '-' || text[at] == '+') {
+        if text[at] == '-' { negative = true }
+        at += 1
+    }
+    let value: f64 = 0.0
+    while at < text.len() && text[at] >= '0' && text[at] <= '9' {
+        value = value * 10.0 + (text[at] - '0').to_f64()
+        at += 1
+    }
+    if at < text.len() && text[at] == '.' {
+        at += 1
+        let unit: f64 = 0.1
+        while at < text.len() && text[at] >= '0' && text[at] <= '9' {
+            value += (text[at] - '0').to_f64() * unit
+            unit = unit * 0.1
+            at += 1
+        }
+    }
+    if negative { -value } else { value }
+}
+
+pub fn number_of(data: [u8], doc: pdf.Doc, id: pdf.ObjId) -> Option<f64> {
+    match pdf.arena_get(doc.arena, id) {
+        .Int(v) => .Some(v.to_f64()),
+        .Real(s) => .Some(parse_number(span_bytes(data, doc, s))),
+        _ => .None,
+    }
+}
+
+priv fn multiply(m: Scale, base: Scale) -> Scale {
+    Scale {
+        a: m.a * base.a + m.b * base.c,
+        b: m.a * base.b + m.b * base.d,
+        c: m.c * base.a + m.d * base.c,
+        d: m.c * base.b + m.d * base.d,
+    }
+}
+
+priv fn length(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
+
+/// End of a literal string that starts at `at`, or the end of the program.
+priv fn skip_string(program: [u8], at: u64) -> u64 {
+    let depth: u64 = 0
+    let i = at
+    while i < program.len() {
+        let b = program[i]
+        if b == '\\' {
+            i += 2
+            continue
+        }
+        if b == '(' { depth += 1 }
+        if b == ')' {
+            depth -= 1
+            if depth == 0 { return i + 1 }
+        }
+        i += 1
+    }
+    program.len()
+}
+
+/// Skips inline image bytes: finds `EI` between white space, followed by plain text.
+priv fn skip_inline_image(program: [u8], at: u64) -> Option<u64> {
+    let i = at + 1
+    while i + 2 < program.len() {
+        if program[i] == 'E' && program[i + 1] == 'I' && is_space(program[i - 1]) && is_space(program[i + 2]) {
+            let plain = true
+            let end = std.num.min<u64>(i + 18, program.len())
+            for k in i + 2..end {
+                let b = program[k]
+                if b > 126u8 || (b < 32u8 && !is_space(b)) { plain = false }
+            }
+            if plain { return .Some(i + 2) }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn decoded_name(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw[i] == '#' && i + 2 < raw.len() {
+            let hi = std.enc.HEX_VALUES[raw[i + 1]]
+            let lo = std.enc.HEX_VALUES[raw[i + 2]]
+            if hi < 16u8 && lo < 16u8 {
+                out.push(hi * 16u8 + lo)
+                i += 3
+                continue
+            }
+        }
+        out.push(raw[i])
+        i += 1
+    }
+    out
+}
+
+priv fn interpret(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    mut s: Scan,
+    program: [u8],
+    resources: Option<pdf.ObjId>,
+    xobjects: Option<pdf.ObjId>,
+    base: Scale,
+    depth: u64,
+) -> Ending fails { pdf.Error } {
+    let now = base
+    let saved: Vec<Scale> = []
+    let nums = [0.0f64; 6]
+    let count: u64 = 0
+    let name_from: u64 = 0
+    let name_to: u64 = 0
+    let at: u64 = 0
+    while at < program.len() {
+        let b = program[at]
+        if b == '%' {
+            while at < program.len() && program[at] != 10u8 && program[at] != 13u8 { at += 1 }
+            continue
+        }
+        if b == '(' {
+            at = skip_string(program, at)
+            continue
+        }
+        if b == '/' {
+            name_from = at + 1
+            at += 1
+            while at < program.len() && is_regular(program[at]) { at += 1 }
+            name_to = at
+            continue
+        }
+        if b == '<' && at + 1 < program.len() && program[at + 1] != '<' {
+            while at < program.len() && program[at] != '>' { at += 1 }
+            continue
+        }
+        if b == '<' {
+            at += 2
+            continue
+        }
+        if !is_regular(b) {
+            at += 1
+            continue
+        }
+        let from = at
+        while at < program.len() && is_regular(program[at]) { at += 1 }
+        let word = program[from..at]
+        if (b >= '0' && b <= '9') || b == '-' || b == '+' || b == '.' {
+            for k in 0u64..5u64 { nums[k] = nums[k + 1] }
+            nums[5] = parse_number(word)
+            count += 1
+            continue
+        }
+        if std.bytes.eq(word, b"q") {
+            if saved.len() >= MAX_SAVED_STATES { return .Unreadable }
+            saved.push(now)
+        } else if std.bytes.eq(word, b"Q") {
+            if saved.try_pop() is .Some(previous) { now = previous }
+        } else if std.bytes.eq(word, b"cm") {
+            if count < 6 { return .Unreadable }
+            now = multiply(Scale { a: nums[0], b: nums[1], c: nums[2], d: nums[3] }, now)
+        } else if std.bytes.eq(word, b"ID") {
+            let .Some(end) = skip_inline_image(program, at) else { return .Unreadable }
+            at = end
+        } else if std.bytes.eq(word, b"Do") {
+            if xobjects is .Some(names) {
+                let name = decoded_name(program[name_from..name_to])
+                if !draw(data, mut doc, g, mut s, names, name.view_of(), resources, now, depth)? { return .OutOfBudget }
+            }
+        } else if std.bytes.eq(word, b"gs") {
+            if resources is .Some(own) {
+                let name = decoded_name(program[name_from..name_to])
+                if !draw_soft_mask(data, mut doc, g, mut s, own, name.view_of(), now, depth)? { return .OutOfBudget }
+            }
+        }
+        count = 0
+    }
+    .Done
+}
+
+priv fn draw(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    mut s: Scan,
+    names: pdf.ObjId,
+    name: [u8],
+    resources: Option<pdf.ObjId>,
+    now: Scale,
+    depth: u64,
+) -> bool fails { pdf.Error } {
+    let .Some(entry) = pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), names, name) else { return true }
+    let target = pdf.resolve_obj(data, mut doc, entry)?
+    if !(pdf.arena_get(doc.arena, target) is .Stream { .. }) { return true }
+    let .Some(kind) = lookup(data, mut doc, target, "Subtype")? else { return true }
+    if name_is(data, doc, kind, "Image") {
+        if pdf.arena_get(doc.arena, entry) is .Ref { num, gen } {
+            let out = g.lookup(num, gen)
+            if out > 0u32 { grow(mut s.extents, out, length(now.a, now.b), length(now.c, now.d), s.page) }
+        }
+        return true
+    }
+    if name_is(data, doc, kind, "Form") { return follow_form(data, mut doc, g, mut s, target, resources, now, depth)? }
+    true
+}
+
+priv fn grow(mut extents: Vec<Extent>, num: u32, w: f64, h: f64, page: u32) {
+    let i = num.to_u64() - 1
+    if w > extents[i].w || h > extents[i].h { extents[i].page = page }
+    if w > extents[i].w { extents[i].w = w }
+    if h > extents[i].h { extents[i].h = h }
+}
+
+priv fn follow_form(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    mut s: Scan,
+    form: pdf.ObjId,
+    outer: Option<pdf.ObjId>,
+    now: Scale,
+    depth: u64,
+) -> bool fails { pdf.Error } {
+    let inner = now
+    if lookup(data, mut doc, form, "Matrix")? is .Some(id) {
+        if pdf.arena_get(doc.arena, id) is .Array { start, len: 6u32 } {
+            let m = [0.0f64; 4]
+            for k in 0u64..4u64 {
+                let item = doc.arena.items()[start.to_u64() + k]
+                let value = pdf.resolve_obj(data, mut doc, item)?
+                m[k] = number_of(data, doc, value) ?? 0.0
+            }
+            inner = multiply(Scale { a: m[0], b: m[1], c: m[2], d: m[3] }, now)
+        }
+    }
+    // A form without its own resources uses those of the page (PDF 1.1 files).
+    let own = lookup(data, mut doc, form, "Resources")?
+    let resources = if own is .Some(_) { own } else { outer }
+    follow(data, mut doc, g, mut s, [form], resources, inner, depth + 1)?
+}
+
+/// A graphics state can hold a soft mask, which is a form drawn with the current transform.
+priv fn draw_soft_mask(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    mut s: Scan,
+    resources: pdf.ObjId,
+    name: [u8],
+    now: Scale,
+    depth: u64,
+) -> bool fails { pdf.Error } {
+    let .Some(states) = lookup(data, mut doc, resources, "ExtGState")? else { return true }
+    let .Some(entry) = pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), states, name) else { return true }
+    let state = pdf.resolve_obj(data, mut doc, entry)?
+    let .Some(mask) = lookup(data, mut doc, state, "SMask")? else { return true }
+    if !(pdf.arena_get(doc.arena, mask) is .Dict { .. }) { return true }
+    let .Some(group) = lookup(data, mut doc, mask, "G")? else { return true }
+    follow_form(data, mut doc, g, mut s, group, .None, now, depth)?
+}
+
+/// Pins every image referenced from a place the scan did not follow.
+priv fn pin_other_uses(data: [u8], doc: pdf.Doc, g: Graph, mut s: Scan, id: pdf.ObjId, depth: u64) {
+    if depth > pdf.MAX_DEPTH + 2 { return }
+    match pdf.arena_get(doc.arena, id) {
+        .Array { start, len } => {
+            for i in 0..len.to_u64() {
+                let item = doc.arena.items()[start.to_u64() + i]
+                pin_target(doc, g, mut s, item)
+                pin_other_uses(data, doc, g, mut s, item, depth + 1)
+            }
+        },
+        .Dict { start, len } => {
+            if s.followed.contains(id) && !s.unread.contains(id) { return }
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                // Soft masks take the size of the image that owns them.
+                if !key_is(data, doc, entry.key, "SMask") { pin_target(doc, g, mut s, entry.val) }
+                pin_other_uses(data, doc, g, mut s, entry.val, depth + 1)
+            }
+        },
+        .Stream { dict, .. } => pin_other_uses(data, doc, g, mut s, dict, depth + 1),
+        _ => {},
+    }
+}
+
+priv fn pin_target(doc: pdf.Doc, g: Graph, mut s: Scan, id: pdf.ObjId) {
+    if pdf.arena_get(doc.arena, id) is .Ref { num, gen } {
+        let out = g.lookup(num, gen)
+        if out > 0u32 { s.extents[out.to_u64() - 1].pinned = true }
+    }
+}
+
+/// Pins everything the resources of `owner` can draw, through nested forms.
+priv fn pin_resources(
+    data: [u8],
+    mut doc: pdf.Doc,
+    g: Graph,
+    mut s: Scan,
+    owner: pdf.ObjId,
+    mut seen: Set<pdf.ObjId>,
+    depth: u64,
+) fails { pdf.Error } {
+    if depth > MAX_FORM_DEPTH { fail .DepthLimitExceeded }
+    let .Some(resources) = lookup(data, mut doc, owner, "Resources")? else { return }
+    let .Some(names) = lookup(data, mut doc, resources, "XObject")? else { return }
+    if !seen.insert(names) { return }
+    let .Dict { start, len } = pdf.arena_get(doc.arena, names) else { return }
+    for i in 0..len.to_u64() {
+        let entry = doc.arena.entries()[start.to_u64() + i]
+        pin_target(doc, g, mut s, entry.val)
+        let target = pdf.resolve_obj(data, mut doc, entry.val)?
+        pin_resources(data, mut doc, g, mut s, target, mut seen, depth + 1)?
+    }
+}
+
+priv fn share_with_masks(data: [u8], doc: pdf.Doc, g: Graph, mut s: Scan) {
+    for i in 0..g.objs.len() {
+        let .Stream { dict, .. } = pdf.arena_get(doc.arena, g.objs[i]) else { continue }
+        let .Some(entry) = pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), dict, "SMask") else { continue }
+        let .Ref { num, gen } = pdf.arena_get(doc.arena, entry) else { continue }
+        let mask = g.lookup(num, gen)
+        if mask == 0u32 { continue }
+        let owner = s.extents[i]
+        if owner.pinned || owner.w <= 0.0 || owner.h <= 0.0 {
+            s.extents[mask.to_u64() - 1].pinned = true
+        } else {
+            grow(mut s.extents, mask, owner.w, owner.h, owner.page)
+        }
+    }
+}

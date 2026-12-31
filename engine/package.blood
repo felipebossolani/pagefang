@@ -7,7 +7,11 @@ Package {
         symbols: [
             "vampdf_new",
             "vampdf_push",
+            "vampdf_open",
             "vampdf_round_trip",
+            "vampdf_shrink_start",
+            "vampdf_shrink_step",
+            "vampdf_shrink_finish",
             "vampdf_output_len",
             "vampdf_pull",
             "vampdf_report",

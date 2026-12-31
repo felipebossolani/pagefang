@@ -12,7 +12,7 @@ const lines = (...rows) => `BT /F1 14 Tf 60 760 Td 20 TL ${rows.map((row) => `($
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
 /** Builds a document from page descriptions; `extend` can add catalog entries. */
-function simple({ version, pages, extend = () => "", trailer = "" }) {
+export function simple({ version, pages, extend = () => "", trailer = "" }) {
   const b = new PdfBuilder(version);
   const catalog = b.reserve();
   const tree = b.reserve();
@@ -33,10 +33,10 @@ function simple({ version, pages, extend = () => "", trailer = "" }) {
   return { bytes: b.build(catalog, trailer), catalog, kids, tree };
 }
 
-const textPage = (i) => () => ({ content: lines(`Page ${i + 1} of a fictional report`, "Total: 1,234.56", "Caf\\351 \\(draft\\)") });
-const draw = (name, w = 480, h = 640) => `q ${w} 0 0 ${h} 57 100 cm /${name} Do Q`;
+export const textPage = (i) => () => ({ content: lines(`Page ${i + 1} of a fictional report`, "Total: 1,234.56", "Caf\\351 \\(draft\\)") });
+export const draw = (name, w = 480, h = 640) => `q ${w} 0 0 ${h} 57 100 cm /${name} Do Q`;
 
-function rawImage(b, width, height, channels, { seed, space, extra = "" } = {}) {
+export function rawImage(b, width, height, channels, { seed, space, extra = "" } = {}) {
   const names = { 1: "/DeviceGray", 3: "/DeviceRGB", 4: "/DeviceCMYK" };
   return b.stream(
     `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace ${space ?? names[channels]} ${extra}`,
@@ -45,9 +45,8 @@ function rawImage(b, width, height, channels, { seed, space, extra = "" } = {}) 
   );
 }
 
-/** Real JPEG bytes, made by rendering a generated image with Poppler. */
-async function jpeg(kind, width, height, seed) {
-  const flag = { rgb: ["-jpeg"], gray: ["-jpeg", "-gray"], cmyk: ["-jpegcmyk"] }[kind];
+/** Real JPEG bytes from a generated image. Ghostscript makes the gray one: Poppler's has three components. */
+export async function jpeg(kind, width, height, seed) {
   const page = simple({
     pages: [
       (b) => ({
@@ -60,12 +59,16 @@ async function jpeg(kind, width, height, seed) {
   return withTempDir(async (dir) => {
     const file = await writeTemp(dir, "source.pdf", page.bytes);
     const out = path.join(dir, "out");
-    await run("pdftoppm", [...flag, "-jpegopt", "quality=95", "-r", "72", "-singlefile", file, out]);
+    if (kind === "gray") {
+      await run("gs", ["-q", "-dBATCH", "-dNOPAUSE", "-dSAFER", "-sDEVICE=jpeggray", "-dJPEGQ=95", "-r72", `-sOutputFile=${out}.jpg`, file]);
+    } else {
+      await run("pdftoppm", [kind === "cmyk" ? "-jpegcmyk" : "-jpeg", "-jpegopt", "quality=95", "-r", "72", "-singlefile", file, out]);
+    }
     return readFile(`${out}.jpg`);
   });
 }
 
-const jpegImage = (b, bytes, width, height, space, extra = "") =>
+export const jpegImage = (b, bytes, width, height, space, extra = "") =>
   b.stream(
     `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8 /ColorSpace ${space} /Filter /DCTDecode ${extra}`,
     bytes,

@@ -1,0 +1,58 @@
+/// What the writer should change. Everything not listed here is copied as it is.
+namespace vampdf
+
+pub enum Edit {
+    Keep,
+    /// Identical to the object with this graph number, which is written instead.
+    SameAs(u32),
+    /// Same filter and parameters, better compression.
+    Repacked(Vec<u8>),
+    /// Was stored without a filter; now deflated.
+    Packed(Vec<u8>),
+    /// New image samples. Replaces size, filter and decode parameters.
+    Image { bytes: Vec<u8>, w: u32, h: u32, jpeg: bool },
+}
+
+/// `edits[n - 1]` belongs to graph object `n`.
+pub struct Plan {
+    pub edits: Vec<Edit>,
+}
+
+pub fn Plan.unchanged(g: Graph) -> Plan {
+    let edits: Vec<Edit> = Vec.with_capacity(g.objs.len())
+    for _ in 0..g.objs.len() { edits.push(.Keep) }
+    Plan { edits }
+}
+
+/// Final object numbers, dense after merged objects are left out.
+pub struct Numbering {
+    pub numbers: Vec<u32>,
+    pub count: u32,
+}
+
+pub fn Numbering.new(g: Graph, plan: Plan) -> Numbering {
+    let numbers: Vec<u32> = Vec.filled(g.objs.len(), 0u32)
+    let count: u32 = 0
+    for i in 0..g.objs.len() {
+        if plan.edits[i] is .SameAs(_) { continue }
+        count += 1u32
+        numbers[i] = count
+    }
+    for i in 0..g.objs.len() {
+        // Targets are always kept objects, so one step is enough.
+        if plan.edits[i] is .SameAs(target) { numbers[i] = numbers[target.to_u64() - 1] }
+    }
+    Numbering { numbers, count }
+}
+
+/// Final number of graph object `num`; 0 stays 0 (null).
+pub fn Numbering.of(n: Numbering, num: u32) -> u32 {
+    if num == 0u32 { 0 } else { n.numbers[num.to_u64() - 1] }
+}
+
+/// True when `edit` writes its own value for this stream dictionary key.
+pub fn edit_replaces(data: [u8], doc: pdf.Doc, edit: view Edit, key: pdf.ByteSpan) -> bool {
+    if !(edit is .Image { .. }) { return false }
+    key_is(data, doc, key, "Width") || key_is(data, doc, key, "Height")
+        || key_is(data, doc, key, "Filter") || key_is(data, doc, key, "DecodeParms")
+}

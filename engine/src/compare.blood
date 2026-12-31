@@ -27,30 +27,84 @@ pub fn open_side(move data: Vec<u8>) -> Side fails { pdf.Error } {
 priv struct Walk {
     /// Output object number already paired with each source object number.
     priv pairs: Vec<u32>,
-    priv queue: Vec<(pdf.ObjId, pdf.ObjId)>,
+    /// Source object, output object, graph number of the source.
+    priv queue: Vec<(pdf.ObjId, pdf.ObjId, u32)>,
 }
 
-/// Fails with `Mismatch` when `b` lost or changed anything reachable in `a`.
+/// Fails with `Mismatch` when `b` lost anything reachable in `a`, or changed
+/// anything that `plan` does not list.
 pub fn compare_documents(
     a: [u8],
     mut da: pdf.Doc,
+    g: Graph,
+    plan: Plan,
     b: [u8],
     mut db: pdf.Doc,
 ) fails { pdf.Error, Mismatch } {
     let w = Walk { pairs: [], queue: [] }
-    pair_trailer(a, mut da, b, mut db, mut w, da.root_ref, db.root_ref)?
-    pair_trailer(a, mut da, b, mut db, mut w, da.info_ref, db.info_ref)?
+    pair_trailer(a, mut da, g, b, mut db, mut w, da.root_ref, db.root_ref)?
+    pair_trailer(a, mut da, g, b, mut db, mut w, da.info_ref, db.info_ref)?
     let head: u64 = 0
     while head < w.queue.len() {
-        let (x, y) = w.queue[head]
+        let (x, y, num) = w.queue[head]
         head += 1
-        compare_value(a, mut da, b, mut db, mut w, x, y, 0)?
+        if pdf.arena_get(da.arena, x) is .Stream { dict: pd, data_start: ps, data_len: pn, .. } {
+            let .Stream { dict: qd, data_start: qs, data_len: qn, .. } = pdf.arena_get(db.arena, y) else { fail Mismatch.Kind }
+            let kept = if num == 0u32 { 0u32 } else { kept_object(plan, num) }
+            let edit: view Edit = if kept == 0u32 { Edit.Keep } else { plan.edits[kept.to_u64() - 1] }
+            compare_dict(a, mut da, g, b, mut db, mut w, pd, qd, .Some(edit), 0)?
+            check_stream(b, mut db, qd, a[ps..(ps + pn)], b[qs..(qs + qn)], edit)?
+        } else {
+            compare_value(a, mut da, g, b, mut db, mut w, x, y, 0)?
+        }
     }
+}
+
+priv fn kept_object(plan: Plan, num: u32) -> u32 {
+    match plan.edits[num.to_u64() - 1] {
+        .SameAs(target) => target,
+        _ => num,
+    }
+}
+
+/// The stream bytes must be what the edit promised, judged from the output file alone.
+priv fn check_stream(b: [u8], mut db: pdf.Doc, dict: pdf.ObjId, old: [u8], new: [u8], edit: view Edit) fails { pdf.Error, Mismatch } {
+    match edit {
+        .Keep | .SameAs(_) => if !std.bytes.eq(old, new) { fail Mismatch.StreamData },
+        .Repacked(_) => {
+            let .Some(x) = inflate_plain(old) else { fail Mismatch.StreamData }
+            let .Some(y) = inflate_plain(new) else { fail Mismatch.StreamData }
+            if !std.bytes.eq(x.view_of(), y.view_of()) { fail Mismatch.StreamData }
+        },
+        .Packed(_) => {
+            require_filter(b, mut db, dict, "FlateDecode")?
+            let .Some(y) = inflate_plain(new) else { fail Mismatch.StreamData }
+            if !std.bytes.eq(old, y.view_of()) { fail Mismatch.StreamData }
+        },
+        .Image { bytes, w, h, jpeg } => {
+            require_filter(b, mut db, dict, if jpeg { "DCTDecode" } else { "FlateDecode" })?
+            require_int(b, mut db, dict, "Width", w)?
+            require_int(b, mut db, dict, "Height", h)?
+            if !std.bytes.eq(bytes.view_of(), new) { fail Mismatch.StreamData }
+        },
+    }
+}
+
+priv fn require_filter(b: [u8], mut db: pdf.Doc, dict: pdf.ObjId, want: str) fails { pdf.Error, Mismatch } {
+    let .Some(filter) = lookup(b, mut db, dict, "Filter")? else { fail Mismatch.Value }
+    if !name_is(b, db, filter, want) { fail Mismatch.Value }
+    if lookup(b, mut db, dict, "DecodeParms")? is .Some(_) { fail Mismatch.Value }
+}
+
+priv fn require_int(b: [u8], mut db: pdf.Doc, dict: pdf.ObjId, key: str, want: u32) fails { pdf.Error, Mismatch } {
+    let .Some(id) = lookup(b, mut db, dict, key)? else { fail Mismatch.Value }
+    if pdf.arena_get(db.arena, id) != .Int(want.to_i64()) { fail Mismatch.Value }
 }
 
 priv fn pair_trailer(
     a: [u8],
     mut da: pdf.Doc,
+    g: Graph,
     b: [u8],
     mut db: pdf.Doc,
     mut w: Walk,
@@ -66,12 +120,13 @@ priv fn pair_trailer(
         .Some((yn, yg)) => pdf.arena_push(mut db.arena, .Ref { num: yn, gen: yg })?,
         .None => pdf.arena_push(mut db.arena, .Null)?,
     }
-    compare_value(a, mut da, b, mut db, mut w, xid, yid, 0)?
+    compare_value(a, mut da, g, b, mut db, mut w, xid, yid, 0)?
 }
 
 priv fn compare_value(
     a: [u8],
     mut da: pdf.Doc,
+    g: Graph,
     b: [u8],
     mut db: pdf.Doc,
     mut w: Walk,
@@ -82,7 +137,7 @@ priv fn compare_value(
     if depth > pdf.MAX_DEPTH + 2 { fail pdf.Error.DepthLimitExceeded }
     let vx = pdf.arena_get(da.arena, x)
     let vy = pdf.arena_get(db.arena, y)
-    if vx is .Ref { num: xn, .. } {
+    if vx is .Ref { num: xn, gen: xg } {
         let rx = pdf.resolve_obj(a, mut da, x)?
         let ry = pdf.resolve_obj(b, mut db, y)?
         if pdf.arena_get(da.arena, rx) is .Null {
@@ -94,7 +149,7 @@ priv fn compare_value(
         if w.pairs.len() <= idx { w.pairs.append_move(Vec.filled(idx + 1 - w.pairs.len(), 0u32)) }
         if w.pairs[idx] == 0u32 {
             w.pairs[idx] = yn
-            w.queue.push((rx, ry))
+            w.queue.push((rx, ry, g.lookup(xn, xg)))
         } else if w.pairs[idx] != yn {
             fail Mismatch.Identity
         }
@@ -112,17 +167,10 @@ priv fn compare_value(
             for i in 0..pn.to_u64() {
                 let xi = da.arena.items()[ps.to_u64() + i]
                 let yi = db.arena.items()[qs.to_u64() + i]
-                compare_value(a, mut da, b, mut db, mut w, xi, yi, depth + 1)?
+                compare_value(a, mut da, g, b, mut db, mut w, xi, yi, depth + 1)?
             }
         },
-        (.Dict { .. }, .Dict { .. }) => compare_dict(a, mut da, b, mut db, mut w, x, y, false, depth)?,
-        (
-            .Stream { dict: pd, data_start: ps, data_len: pn, .. },
-            .Stream { dict: qd, data_start: qs, data_len: qn, .. },
-        ) => {
-            compare_dict(a, mut da, b, mut db, mut w, pd, qd, true, depth)?
-            if !std.bytes.eq(a[ps..(ps + pn)], b[qs..(qs + qn)]) { fail Mismatch.StreamData }
-        },
+        (.Dict { .. }, .Dict { .. }) => compare_dict(a, mut da, g, b, mut db, mut w, x, y, .None, depth)?,
         _ => fail Mismatch.Kind,
     }
 }
@@ -138,13 +186,16 @@ priv fn same_span(
     if !std.bytes.eq(span_bytes(a, da, p), span_bytes(b, db, q)) { fail Mismatch.Value }
 }
 
-/// Entries of a dictionary, without /Length when it belongs to a stream.
-priv fn dict_entries(data: [u8], doc: pdf.Doc, id: pdf.ObjId, is_stream: bool) -> Vec<pdf.DictEntry> {
+/// Entries of a dictionary. For a stream, `edit` says which keys are checked apart.
+priv fn dict_entries(data: [u8], doc: pdf.Doc, id: pdf.ObjId, edit: Option<view Edit>, is_output: bool) -> Vec<pdf.DictEntry> {
     let out: Vec<pdf.DictEntry> = []
     if pdf.arena_get(doc.arena, id) is .Dict { start, len } {
         for i in 0..len.to_u64() {
             let entry = doc.arena.entries()[start.to_u64() + i]
-            if is_stream && key_is(data, doc, entry.key, "Length") { continue }
+            if edit is .Some(e) {
+                if key_is(data, doc, entry.key, "Length") || edit_replaces(data, doc, e, entry.key) { continue }
+                if is_output && e is .Packed(_) && key_is(data, doc, entry.key, "Filter") { continue }
+            }
             out.push(entry)
         }
     }
@@ -154,21 +205,22 @@ priv fn dict_entries(data: [u8], doc: pdf.Doc, id: pdf.ObjId, is_stream: bool) -
 priv fn compare_dict(
     a: [u8],
     mut da: pdf.Doc,
+    g: Graph,
     b: [u8],
     mut db: pdf.Doc,
     mut w: Walk,
     x: pdf.ObjId,
     y: pdf.ObjId,
-    is_stream: bool,
+    edit: Option<view Edit>,
     depth: u64,
 ) fails { pdf.Error, Mismatch } {
-    let xs = dict_entries(a, da, x, is_stream)
-    let ys = dict_entries(b, db, y, is_stream)
+    let xs = dict_entries(a, da, x, edit, false)
+    let ys = dict_entries(b, db, y, edit, true)
     if xs.len() != ys.len() { fail Mismatch.Count }
     for i in 0..xs.len() {
         let ex = xs[i]
         let ey = ys[i]
         if !std.bytes.eq(span_bytes(a, da, ex.key), span_bytes(b, db, ey.key)) { fail Mismatch.Key }
-        compare_value(a, mut da, b, mut db, mut w, ex.val, ey.val, depth + 1)?
+        compare_value(a, mut da, g, b, mut db, mut w, ex.val, ey.val, depth + 1)?
     }
 }

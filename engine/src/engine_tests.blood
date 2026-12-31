@@ -35,8 +35,9 @@ priv const CONTENT: str = "<< /Length 3 >>\nstream\nq Q\nendstream"
 priv fn difference(a: Vec<u8>, b: Vec<u8>) -> Option<Mismatch> fails { pdf.Error } {
     let da = pdf.parse_doc(a.view_of())?
     let db = pdf.parse_doc(b.view_of())?
+    let g = build_graph(a.view_of(), mut da)?
     try {
-        compare_documents(a.view_of(), mut da, b.view_of(), mut db)?
+        compare_documents(a.view_of(), mut da, g, Plan.unchanged(g), b.view_of(), mut db)?
         .None
     } catch {
         Mismatch.Kind => .Some(.Kind),
@@ -53,8 +54,8 @@ test "Should_FindNoDifference_When_BothLayoutsAreWritten" {
     let source = build_pdf([CATALOG, TREE, PAGE, CONTENT])
     let doc = pdf.parse_doc(source.view_of())?
     let g = build_graph(source.view_of(), mut doc)?
-    let classic = write_document(source.view_of(), doc, g, .Classic)?
-    let compact = write_document(source.view_of(), doc, g, .Compact)?
+    let classic = write_document(source.view_of(), doc, g, Plan.unchanged(g), .Classic)?
+    let compact = write_document(source.view_of(), doc, g, Plan.unchanged(g), .Compact)?
     assert difference(source, classic)? == .None
     assert difference(source, compact)? == .None
 }

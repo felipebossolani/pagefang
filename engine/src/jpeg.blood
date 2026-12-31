@@ -1,0 +1,350 @@
+/// Baseline JPEG encoder: one gray component, or YCbCr with 4:2:0 chroma.
+/// Huffman tables are built for each image, which saves several percent over the
+/// standard ones. Reference: ITU-T T.81, sections A, F and K.2.
+namespace vampdf
+
+priv const SYMBOLS: u64 = 257
+/// Scale factors of the AAN transform, folded into the quantizer.
+priv const AAN: [f32; 8] = [1.0, 1.387039845, 1.306562965, 1.175875602, 1.0, 0.785694958, 0.541196100, 0.275899379]
+
+priv struct Plane {
+    priv samples: Vec<u8>,
+    priv stride: u64,
+}
+
+/// Coded symbols in scan order: value bits, symbol, then table number.
+priv struct Tokens {
+    priv items: Vec<u32>,
+    priv freq: Vec<u32>,
+}
+
+priv struct Table {
+    priv counts: [u8; 17],
+    priv symbols: Vec<u8>,
+    priv codes: [u32; 256],
+    priv sizes: [u8; 256],
+}
+
+/// Encodes RGBA pixels. With `gray`, only the red channel is read.
+pub fn encode_jpeg(pixels: [u8], w: u32, h: u32, gray: bool, quality: u32) -> Vec<u8> fails { image.Error } {
+    if w == 0u32 || h == 0u32 || w > 65535u32 || h > 65535u32 { fail .Unsupported }
+    if pixels.len() != w.to_u64() * h.to_u64() * 4 { fail .Malformed }
+    let luma = image.jpeg.scaled_quant(image.jpeg.LUMA_QUANT, quality)
+    let chroma = image.jpeg.scaled_quant(image.jpeg.CHROMA_QUANT, quality)
+    let t = Tokens { items: Vec.with_capacity(w.to_u64() * h.to_u64() / 4 + 1024), freq: Vec.filled(SYMBOLS * 4, 0u32) }
+    if gray {
+        let y = gray_plane(pixels, w.to_u64(), h.to_u64())
+        scan_gray(y, w.to_u64(), h.to_u64(), divisors(luma), mut t)
+    } else {
+        let (y, cb, cr) = color_planes(pixels, w.to_u64(), h.to_u64())
+        scan_color(y, cb, cr, w.to_u64(), h.to_u64(), divisors(luma), divisors(chroma), mut t)
+    }
+    let used: u64 = if gray { 2 } else { 4 }
+    let tables: Vec<Table> = []
+    for i in 0..used { tables.push(build_table(t.freq.view_of()[i * SYMBOLS..(i + 1) * SYMBOLS])) }
+    let out: Vec<u8> = Vec.with_capacity(t.items.len() + 1024)
+    write_headers(mut out, w, h, gray, luma, chroma, tables)
+    write_tokens(mut out, t.items.view_of(), tables)
+    out.push_bytes([0xff, 0xd9])
+    out
+}
+
+priv fn round_up(v: u64, step: u64) -> u64 { (v + step - 1) / step * step }
+
+priv fn gray_plane(pixels: [u8], w: u64, h: u64) -> Plane {
+    let stride = round_up(w, 8)
+    let rows = round_up(h, 8)
+    let samples: Vec<u8> = Vec.filled(stride * rows, 0u8)
+    for y in 0..rows {
+        let row = std.num.min<u64>(y, h - 1) * w
+        for x in 0..stride {
+            samples[y * stride + x] = pixels[(row + std.num.min<u64>(x, w - 1)) * 4]
+        }
+    }
+    Plane { samples, stride }
+}
+
+/// Full-range BT.601 as JFIF defines it, with chroma averaged over 2x2 pixels.
+priv fn color_planes(pixels: [u8], w: u64, h: u64) -> (Plane, Plane, Plane) {
+    let stride = round_up(w, 16)
+    let rows = round_up(h, 16)
+    let luma: Vec<u8> = Vec.filled(stride * rows, 0u8)
+    let half = stride / 2
+    let cb: Vec<u8> = Vec.filled(half * (rows / 2), 0u8)
+    let cr: Vec<u8> = Vec.filled(half * (rows / 2), 0u8)
+    let cy: u64 = 0
+    while cy < rows / 2 {
+        let cx: u64 = 0
+        while cx < half {
+            let sum_r: i32 = 0
+            let sum_g: i32 = 0
+            let sum_b: i32 = 0
+            for k in 0u64..4u64 {
+                let x = cx * 2 + (k & 1)
+                let y = cy * 2 + (k >> 1)
+                let at = (std.num.min<u64>(y, h - 1) * w + std.num.min<u64>(x, w - 1)) * 4
+                let r = pixels[at].to_i32()
+                let g = pixels[at + 1].to_i32()
+                let b = pixels[at + 2].to_i32()
+                luma[y * stride + x] = ((r * 19595 + g * 38470 + b * 7471 + 32768) >> 16).to_u8()
+                sum_r += r
+                sum_g += g
+                sum_b += b
+            }
+            let u = ((sum_r * -11059 + sum_g * -21709 + sum_b * 32768 + 131071) >> 18) + 128
+            let v = ((sum_r * 32768 + sum_g * -27439 + sum_b * -5329 + 131071) >> 18) + 128
+            cb[cy * half + cx] = std.num.clamp<i32>(u, 0, 255).to_u8()
+            cr[cy * half + cx] = std.num.clamp<i32>(v, 0, 255).to_u8()
+            cx += 1
+        }
+        cy += 1
+    }
+    (Plane { samples: luma, stride }, Plane { samples: cb, stride: half }, Plane { samples: cr, stride: half })
+}
+
+priv fn divisors(quant: [u16; 64]) -> [f32; 64] {
+    let out = [0.0f32; 64]
+    for i in 0u64..64u64 { out[i] = 1.0f32 / (quant[i].to_f32() * AAN[i / 8] * AAN[i % 8] * 8.0f32) }
+    out
+}
+
+priv fn scan_gray(y: Plane, w: u64, h: u64, d: [f32; 64], mut t: Tokens) {
+    let pred: i32 = 0
+    for by in 0..round_up(h, 8) / 8 {
+        for bx in 0..round_up(w, 8) / 8 { pred = code_block(y, bx, by, d, pred, 0, mut t) }
+    }
+}
+
+priv fn scan_color(y: Plane, cb: Plane, cr: Plane, w: u64, h: u64, dl: [f32; 64], dc: [f32; 64], mut t: Tokens) {
+    let py: i32 = 0
+    let pb: i32 = 0
+    let pr: i32 = 0
+    for my in 0..round_up(h, 16) / 16 {
+        for mx in 0..round_up(w, 16) / 16 {
+            for k in 0u64..4u64 { py = code_block(y, mx * 2 + (k & 1), my * 2 + (k >> 1), dl, py, 0, mut t) }
+            pb = code_block(cb, mx, my, dc, pb, 2, mut t)
+            pr = code_block(cr, mx, my, dc, pr, 2, mut t)
+        }
+    }
+}
+
+/// One-dimensional AAN forward transform over eight values spaced by `step`.
+@inline(always)
+priv fn fdct_line(mut v: [f32; 64], at: u64, step: u64) {
+    let v0 = v[at]
+    let v1 = v[at + step]
+    let v2 = v[at + step * 2]
+    let v3 = v[at + step * 3]
+    let v4 = v[at + step * 4]
+    let v5 = v[at + step * 5]
+    let v6 = v[at + step * 6]
+    let v7 = v[at + step * 7]
+    let s07 = v0 + v7
+    let d07 = v0 - v7
+    let s16 = v1 + v6
+    let d16 = v1 - v6
+    let s25 = v2 + v5
+    let d25 = v2 - v5
+    let s34 = v3 + v4
+    let d34 = v3 - v4
+    let e0 = s07 + s34
+    let e3 = s07 - s34
+    let e1 = s16 + s25
+    let e2 = s16 - s25
+    v[at] = e0 + e1
+    v[at + step * 4] = e0 - e1
+    let z1 = (e2 + e3) * 0.707106781f32
+    v[at + step * 2] = e3 + z1
+    v[at + step * 6] = e3 - z1
+    let o0 = d34 + d25
+    let o1 = d25 + d16
+    let o2 = d16 + d07
+    let z5 = (o0 - o2) * 0.382683433f32
+    let z2 = o0 * 0.541196100f32 + z5
+    let z4 = o2 * 1.306562965f32 + z5
+    let z3 = o1 * 0.707106781f32
+    let z11 = d07 + z3
+    let z13 = d07 - z3
+    v[at + step * 5] = z13 + z2
+    v[at + step * 3] = z13 - z2
+    v[at + step] = z11 + z4
+    v[at + step * 7] = z11 - z4
+}
+
+priv fn bit_size(v: i32) -> u32 {
+    let magnitude = if v < 0 { -v } else { v }
+    32u32 - magnitude.to_u32().leading_zeros()
+}
+
+@inline(always)
+priv fn push_token(mut t: Tokens, table: u64, symbol: u32, value: i32) {
+    let size = symbol & 15u32
+    // Negative values are stored as value - 1 in `size` bits (T.81 F.1.2.1).
+    let raw = if value < 0 { value - 1 } else { value }
+    let bits = raw.to_u32() & ((1u32 << size) - 1u32)
+    t.items.push(bits | (symbol << 16u32) | (table.to_u32() << 24u32))
+    t.freq[table * SYMBOLS + symbol.to_u64()] += 1u32
+}
+
+/// Transforms and codes one block; returns its DC value for the next prediction.
+priv fn code_block(p: Plane, bx: u64, by: u64, d: [f32; 64], pred: i32, table: u64, mut t: Tokens) -> i32 {
+    let v = [0.0f32; 64]
+    for row in 0u64..8u64 {
+        let line = p.samples.view_range((by * 8 + row) * p.stride + bx * 8, (by * 8 + row) * p.stride + bx * 8 + 8)
+        for col in 0u64..8u64 { v[row * 8 + col] = line[col].to_f32() - 128.0f32 }
+    }
+    for row in 0u64..8u64 { fdct_line(mut v, row * 8, 1) }
+    for col in 0u64..8u64 { fdct_line(mut v, col, 8) }
+    let dc = quantized(v[0] * d[0])
+    let delta = dc - pred
+    push_token(mut t, table, bit_size(delta), delta)
+    let run: u32 = 0
+    for k in 1u64..64u64 {
+        let at = image.jpeg.ZIGZAG[k].to_u64()
+        let q = quantized(v[at] * d[at])
+        if q == 0i32 {
+            run += 1u32
+            continue
+        }
+        while run > 15u32 {
+            push_token(mut t, table + 1, 0xf0u32, 0)
+            run -= 16u32
+        }
+        push_token(mut t, table + 1, (run << 4u32) | bit_size(q), q)
+        run = 0
+    }
+    if run > 0u32 { push_token(mut t, table + 1, 0u32, 0) }
+    dc
+}
+
+@inline(always)
+priv fn quantized(v: f32) -> i32 { (if v < 0.0f32 { v - 0.5f32 } else { v + 0.5f32 }).to_i32() }
+
+/// Length-limited Huffman code (T.81 K.2). Symbol 256 keeps the all-ones code unused.
+priv fn build_table(source: [u32]) -> Table {
+    let freq: Vec<u64> = source.to_vec().map { f => f.to_u64() }
+    freq[256] = 1
+    let size = [0u64; 257]
+    let next = [-1i32; 257]
+    while true {
+        let c1: i32 = -1
+        let c2: i32 = -1
+        for i in 0u64..SYMBOLS {
+            if freq[i] == 0 { continue }
+            if c1 < 0 || freq[i] <= freq[c1.to_u64()] {
+                c2 = c1
+                c1 = i.to_i32()
+            } else if c2 < 0 || freq[i] <= freq[c2.to_u64()] {
+                c2 = i.to_i32()
+            }
+        }
+        if c2 < 0 { break }
+        freq[c1.to_u64()] += freq[c2.to_u64()]
+        freq[c2.to_u64()] = 0
+        let a = c1.to_u64()
+        size[a] += 1
+        while next[a] >= 0 {
+            a = next[a].to_u64()
+            size[a] += 1
+        }
+        next[a] = c2
+        let b = c2.to_u64()
+        size[b] += 1
+        while next[b] >= 0 {
+            b = next[b].to_u64()
+            size[b] += 1
+        }
+    }
+    let bits = [0u64; 258]
+    for i in 0u64..SYMBOLS { if size[i] > 0 { bits[size[i]] += 1 } }
+    let len: u64 = 257
+    while len > 16 {
+        while bits[len] > 0 {
+            let j = len - 2
+            while bits[j] == 0 { j -= 1 }
+            bits[len] -= 2
+            bits[len - 1] += 1
+            bits[j + 1] += 2
+            bits[j] -= 1
+        }
+        len -= 1
+    }
+    while bits[len] == 0 { len -= 1 }
+    bits[len] -= 1
+    let out = Table { counts: [0u8; 17], symbols: [], codes: [0u32; 256], sizes: [0u8; 256] }
+    for i in 1u64..17u64 { out.counts[i] = bits[i].to_u8() }
+    for want in 1u64..258u64 {
+        for i in 0u64..256u64 { if size[i] == want { out.symbols.push(i.to_u8()) } }
+    }
+    let code: u32 = 0
+    let at: u64 = 0
+    for i in 1u64..17u64 {
+        for _ in 0u64..bits[i] {
+            let symbol = out.symbols[at].to_u64()
+            out.codes[symbol] = code
+            out.sizes[symbol] = i.to_u8()
+            code += 1u32
+            at += 1
+        }
+        code <<= 1u32
+    }
+    out
+}
+
+priv fn write_headers(mut out: Vec<u8>, w: u32, h: u32, gray: bool, luma: [u16; 64], chroma: [u16; 64], tables: Vec<Table>) {
+    out.push_bytes([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0])
+    write_quant(mut out, 0, luma)
+    if !gray { write_quant(mut out, 1, chroma) }
+    out.push_bytes([0xff, 0xc0])
+    out.push_u16_be(if gray { 11 } else { 17 })
+    out.push(8)
+    out.push_u16_be(h.to_u16())
+    out.push_u16_be(w.to_u16())
+    if gray { out.push_bytes([1, 1, 0x11, 0]) } else { out.push_bytes([3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]) }
+    for i in 0..tables.len() {
+        out.push_bytes([0xff, 0xc4])
+        out.push_u16_be((19 + tables[i].symbols.len()).to_u16())
+        out.push(((i & 1) << 4 | (i >> 1)).to_u8())
+        for k in 1u64..17u64 { out.push(tables[i].counts[k]) }
+        out.push_bytes(tables[i].symbols.view_of())
+    }
+    if gray {
+        out.push_bytes([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0])
+    } else {
+        out.push_bytes([0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0])
+    }
+}
+
+priv fn write_quant(mut out: Vec<u8>, id: u8, quant: [u16; 64]) {
+    out.push_bytes([0xff, 0xdb, 0, 67])
+    out.push(id)
+    for i in 0u64..64u64 { out.push(quant[image.jpeg.ZIGZAG[i].to_u64()].to_u8()) }
+}
+
+priv fn write_tokens(mut out: Vec<u8>, items: [u32], tables: Vec<Table>) {
+    let held: u64 = 0
+    let count: u32 = 0
+    for i in 0..items.len() {
+        let item = items[i]
+        let symbol = ((item >> 16u32) & 255u32).to_u64()
+        let table = (item >> 24u32).to_u64()
+        let extra = symbol.to_u32() & 15u32
+        let size = tables[table].sizes[symbol].to_u32() + extra
+        let word = (tables[table].codes[symbol] << extra) | (item & 0xffffu32)
+        held = (held << size.to_u64()) | word.to_u64()
+        count += size
+        while count >= 8u32 {
+            count -= 8u32
+            let byte = ((held >> count.to_u64()) & 255).to_u8()
+            out.push(byte)
+            if byte == 0xffu8 { out.push(0u8) }
+        }
+        held &= 255
+    }
+    if count > 0u32 {
+        let pad = 8u32 - count
+        let byte = (((held << pad.to_u64()) | ((1u64 << pad.to_u64()) - 1)) & 255).to_u8()
+        out.push(byte)
+        if byte == 0xffu8 { out.push(0u8) }
+    }
+}
