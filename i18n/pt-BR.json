@@ -1,6 +1,7 @@
 {
   "tagline": "Diminua PDFs sem enviar o arquivo.",
-  "privacy": "Tudo acontece aqui, neste aparelho.",
+  "privacy": "Seu arquivo não sai deste aparelho.",
+  "privacy.check": "Confira você mesmo",
   "drop.title": "ou solte em qualquer lugar da página",
   "drop.button": "Escolher PDF",
   "file.reading": "Lendo o arquivo…",

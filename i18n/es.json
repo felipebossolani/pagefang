@@ -1,6 +1,7 @@
 {
   "tagline": "Reduce PDF sin subirlos.",
-  "privacy": "Todo ocurre aquí, en este dispositivo.",
+  "privacy": "Tu archivo no sale de este dispositivo.",
+  "privacy.check": "Compruébalo tú mismo",
   "drop.title": "o suéltalo en cualquier parte de la página",
   "drop.button": "Elegir PDF",
   "file.reading": "Leyendo el archivo…",

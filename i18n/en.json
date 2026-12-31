@@ -1,6 +1,7 @@
 {
   "tagline": "Make PDFs smaller without uploading them.",
-  "privacy": "Everything happens here, on this device.",
+  "privacy": "Your file never leaves this device.",
+  "privacy.check": "Check it yourself",
   "drop.title": "or drop it anywhere on this page",
   "drop.button": "Choose a PDF",
   "file.reading": "Reading the file…",
