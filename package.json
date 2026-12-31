@@ -6,9 +6,18 @@
   "license": "MIT",
   "author": "Felipe Bossolani",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build:engine": "bash tools/build-engine.sh",
-    "test": "node --test tests/*.test.mjs"
+    "build:web": "node tools/build-web.mjs",
+    "serve": "node tools/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "pdfjs-dist": "6.5.438"
   }
 }

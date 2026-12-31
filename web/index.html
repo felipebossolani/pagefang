@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>VamPDF</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="src/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <p class="brand">VamPDF</p>
+      <label class="language"><span class="hidden-label" data-i18n="language"></span>
+        <select id="language">
+          <option value="en">English</option>
+          <option value="pt-BR">Português</option>
+          <option value="es">Español</option>
+        </select>
+      </label>
+    </header>
+    <main>
+      <h1 data-i18n="tagline"></h1>
+      <p class="privacy" data-i18n="privacy"></p>
+      <p id="status" class="hidden-label" role="status"></p>
+
+      <section id="view-empty" class="card drop">
+        <p class="drop-title" data-i18n="drop.title"></p>
+        <input id="file" type="file" accept="application/pdf,.pdf" class="hidden-label">
+        <label for="file" class="button primary" data-i18n="drop.button"></label>
+      </section>
+
+      <section id="view-options" class="card" hidden>
+        <h2 id="file-name" class="file-name" tabindex="-1"></h2>
+        <p id="file-info"></p>
+        <p id="notice-pdfa" class="notice" data-i18n="notice.pdfa" hidden></p>
+        <fieldset>
+          <legend data-i18n="strength.title"></legend>
+          <label class="choice"><input type="radio" name="strength" value="0">
+            <span><strong data-i18n="strength.nibble"></strong><small data-i18n="strength.nibble.help"></small></span></label>
+          <label class="choice"><input type="radio" name="strength" value="1" checked>
+            <span><strong data-i18n="strength.bite"></strong><small data-i18n="strength.bite.help"></small></span></label>
+          <label class="choice"><input type="radio" name="strength" value="2">
+            <span><strong data-i18n="strength.drain"></strong><small data-i18n="strength.drain.help"></small></span></label>
+        </fieldset>
+        <div class="actions">
+          <button id="start" class="button primary" data-i18n="action.shrink"></button>
+          <button class="button other-file" data-i18n="file.other"></button>
+        </div>
+      </section>
+
+      <section id="view-work" class="card" hidden>
+        <h2 id="work-title" tabindex="-1"></h2>
+        <progress id="progress" max="1" value="0" aria-labelledby="work-title"></progress>
+        <p id="work-saved" class="drained"></p>
+        <div class="actions"><button id="cancel" class="button" data-i18n="action.cancel"></button></div>
+      </section>
+
+      <section id="view-result" class="card" hidden>
+        <h2 id="result-title" class="numbers" tabindex="-1"></h2>
+        <p id="result-body"></p>
+        <p id="result-images"></p>
+        <div class="actions">
+          <a id="download" class="button primary" data-i18n="action.download"></a>
+          <button class="button again" data-i18n="action.again"></button>
+          <button class="button other-file" data-i18n="file.other"></button>
+        </div>
+        <div id="evidence">
+          <h3 data-i18n="checks.title"></h3>
+          <ul>
+            <li data-i18n="checks.structure"></li>
+            <li data-i18n="checks.pages"></li>
+            <li data-i18n="checks.features"></li>
+            <li id="check-visual"></li>
+          </ul>
+          <h3 data-i18n="compare.title"></h3>
+          <label><span data-i18n="compare.page"></span> <select id="compare-page"></select></label>
+          <div class="ends"><span data-i18n="compare.before"></span><span data-i18n="compare.after"></span></div>
+          <input id="slider" type="range" min="0" max="100" value="50" aria-labelledby="slider-label">
+          <span id="slider-label" class="hidden-label" data-i18n="compare.slider"></span>
+          <div id="compare" class="compare" tabindex="0" role="group" aria-labelledby="slider-label"></div>
+        </div>
+      </section>
+
+      <section id="view-error" class="card" role="alert" hidden>
+        <h2 id="error-title" data-i18n="error.title" tabindex="-1"></h2>
+        <p id="error-body"></p>
+        <p data-i18n="error.safe"></p>
+        <div class="actions">
+          <button id="error-again" class="button primary again" data-i18n="action.again"></button>
+          <button class="button other-file" data-i18n="file.other"></button>
+        </div>
+      </section>
+
+      <dialog id="signed" aria-labelledby="signed-title">
+        <h2 id="signed-title" data-i18n="signed.title"></h2>
+        <p data-i18n="signed.body"></p>
+        <form method="dialog" class="actions">
+          <button class="button primary" value="keep" autofocus data-i18n="signed.keep"></button>
+          <button class="button" value="continue" data-i18n="signed.continue"></button>
+        </form>
+      </dialog>
+    </main>
+  </body>
+</html>

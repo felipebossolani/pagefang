@@ -1,0 +1,19 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const port = 4180;
+// Browsers live inside the project so the shared cache of other projects is never touched.
+process.env.PLAYWRIGHT_BROWSERS_PATH ??= new URL(".toolchain/browsers", import.meta.url).pathname;
+
+export default defineConfig({
+  testDir: "tests/browser",
+  outputDir: "test-results",
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 6,
+  use: { baseURL: `http://localhost:${port}/`, locale: "en-US" },
+  projects: [
+    { name: "chromium", use: devices["Desktop Chrome"] },
+    { name: "firefox", use: devices["Desktop Firefox"] },
+    { name: "webkit", use: devices["Desktop Safari"] },
+  ],
+  webServer: { command: `node tools/serve.mjs ${port}`, port },
+});

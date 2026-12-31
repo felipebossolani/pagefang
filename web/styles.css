@@ -1,0 +1,85 @@
+:root {
+  --paper: #f7f2e9;
+  --card: #fffdf8;
+  --ink: #221d1b;
+  --soft: #625853;
+  --line: #d8cdbd;
+  --blood: #a01220;
+  --on-blood: #ffffff;
+  --drained: #a01220;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #15121a;
+    --card: #201b27;
+    --ink: #f0e9e2;
+    --soft: #b9aeb2;
+    --line: #443b4d;
+    --blood: #b81a2b;
+    --drained: #ff8088;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.5 system-ui, sans-serif;
+}
+
+header, main { max-width: 46rem; margin: 0 auto; padding: 1rem; }
+header { display: flex; justify-content: space-between; align-items: center; }
+.brand { margin: 0; font-size: 1.375rem; font-weight: 800; letter-spacing: -0.02em; }
+h1 { margin: 1rem 0 0.25rem; font-size: clamp(1.75rem, 6vw, 2.5rem); line-height: 1.15; text-wrap: balance; }
+h2 { margin: 0 0 0.25rem; font-size: 1.375rem; line-height: 1.25; }
+h2:focus { outline: none; }
+h3 { margin: 2rem 0 0.5rem; font-size: 1.0625rem; }
+.privacy { margin: 0 0 1.5rem; color: var(--soft); }
+
+.card { padding: clamp(1rem, 4vw, 2rem); background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; }
+.drop { padding-block: 3.5rem; border: 2px dashed var(--line); text-align: center; }
+.dragging .drop { border-color: var(--blood); }
+.drop-title { margin: 0 0 1rem; font-size: 1.375rem; font-weight: 700; }
+.file-name { overflow-wrap: anywhere; }
+.notice { padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.5rem; }
+
+fieldset { margin: 1.5rem 0 0; padding: 0; border: 0; display: grid; gap: 0.5rem; }
+legend { padding: 0; margin-bottom: 0.5rem; font-weight: 700; }
+.choice { display: flex; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.5rem; cursor: pointer; }
+.choice:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.choice input { width: 1.25rem; height: 1.25rem; margin: 0.15rem 0 0; accent-color: var(--ink); }
+.choice small { display: block; color: var(--soft); font-size: 0.9375rem; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 2.75rem; padding: 0.5rem 1.25rem;
+  border: 1px solid var(--soft); border-radius: 0.5rem;
+  background: transparent; color: var(--ink);
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.primary { background: var(--blood); border-color: var(--blood); color: var(--on-blood); }
+:focus-visible, #file:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+select { min-height: 2.75rem; padding: 0 0.5rem; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--soft); border-radius: 0.5rem; }
+progress { width: 100%; height: 0.75rem; margin-top: 1rem; accent-color: var(--blood); }
+.drained { min-height: 1.5em; color: var(--drained); font-weight: 600; }
+.numbers { font-size: clamp(1.75rem, 8vw, 3rem); font-variant-numeric: tabular-nums; }
+
+.ends { display: flex; justify-content: space-between; margin-top: 1rem; font-weight: 600; }
+#slider { width: 100%; height: 2.75rem; margin: 0; accent-color: var(--ink); }
+.compare { max-height: 75vh; overflow: auto; border: 1px solid var(--line); background: #777; }
+.sheet { position: relative; width: max-content; margin: 0 auto; }
+.sheet canvas { display: block; }
+.sheet canvas + canvas { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--cut, 50%)); }
+.sheet::after { content: ""; position: absolute; inset: 0 auto 0 var(--cut, 50%); width: 2px; margin-left: -1px; background: #222; box-shadow: 0 0 0 1px #fff; }
+
+dialog { max-width: 32rem; width: calc(100% - 2rem); padding: 1.5rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+
+.hidden-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

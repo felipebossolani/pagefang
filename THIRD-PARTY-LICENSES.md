@@ -24,3 +24,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## PDF.js 6.5.438
+
+Copyright Mozilla Foundation and contributors. Apache License 2.0.
+<https://github.com/mozilla/pdf.js>. Served unmodified, for previews and the visual check only.
+The full license text ships in `vendor/pdfjs/LICENSE`. The image decoders it bundles (OpenJPEG, JBIG2
+and QCMS) ship with their own license files in `vendor/pdfjs/wasm/`.

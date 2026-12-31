@@ -37,3 +37,51 @@ reason instead of being guessed at. A wrong guess could corrupt a document.
 
 The engine session owns its input and output. JavaScript copies through one small scratch buffer, so
 neither side needs a second full-size copy.
+
+## 7. Shrink is a plan, and the check allows only what the plan lists
+
+Each stream gets one edit: keep, recompress, deflate, new image, or "same as object N". The writer
+applies the plan. The lockstep check then accepts exactly those edits. A recompressed stream must
+inflate to the same bytes, and a merged object must have the same content as the one that replaced it.
+
+## 8. Only data objects are merged
+
+Streams, fonts, font descriptors, encodings, graphics states and color spaces can be shared. Pages,
+annotations, form fields, tags, metadata and attachments never are, even when identical, because
+their identity matters.
+
+## 9. When an image is left alone
+
+Its size on the page must be known from every place that uses it. If a pattern, an annotation, a Type 3
+font or an unreadable content stream also uses it, it stays as it is. Lossless images become JPEG only
+if they look like photos (fewer than half of the neighboring pixels are equal) and at most 1 pixel in
+200 moves by more than 40 levels. A JPEG re-encoded at the same size must save 25%, not 5%, because
+it loses quality without losing pixels.
+
+## 10. PDF/A keeps its layout
+
+Shrink uses object streams, except when a PDF/A file has a classic table, because PDF/A-1 forbids them.
+
+## 11. Visual check in the browser
+
+First, last and most changed pages are drawn by PDF.js at 72 dpi, before and after. Levels go from 0
+to 255. "Block" is the largest shift in the average color of any 8 x 8 block.
+
+| Strength | Mean | Block | Any pixel |
+|---|---|---|---|
+| Nibble | 2 | 2 | 2 |
+| Bite | 4 | 16 | not limited |
+| Drain | 5 | 20 | not limited |
+
+Nibble measured exactly 0 on every fixture. The 2 levels are for browsers that add noise to canvas
+reads. A coarse printed halftone fails Drain, because its dots really disappear at 100 dpi. The page
+then refuses the file and suggests a gentler strength.
+
+## 12. One worker per job
+
+A worker is created for each job and terminated at the end, on cancel, on a crash, or after 120
+seconds without progress. WASM memory never shrinks, so this is also how it is given back.
+
+## 13. Test browsers live in `.toolchain/browsers`
+
+Installing Playwright browsers can remove older ones from the shared cache, which other projects use.

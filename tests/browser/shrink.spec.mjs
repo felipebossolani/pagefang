@@ -1,0 +1,187 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import { Engine, Status, Strength } from "../../web/src/engine.js";
+import { draw, jpeg, jpegImage, makeFixtures, rawImage, simple, textPage } from "../lib/fixtures.mjs";
+import { qpdfCheck, run, wasmPath, withTempDir, writeTemp } from "../lib/tools.mjs";
+
+const picture = await jpeg("rgb", 1600, 2000, 60);
+const withPhoto = simple({
+  pages: [
+    textPage(0),
+    (b) => ({ content: draw("Im", 288, 360), resources: `/XObject << /Im ${jpegImage(b, picture, 1600, 2000, "/DeviceRGB")} 0 R >>` }),
+    textPage(1), textPage(2),
+  ],
+}).bytes;
+const fixtures = Object.fromEntries((await makeFixtures()).map(({ name, bytes }) => [name, bytes]));
+
+const pdf = (bytes, name = "report.pdf") => ({ name, mimeType: "application/pdf", buffer: Buffer.from(bytes) });
+
+test.beforeEach(async ({ page, baseURL }) => {
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
+  page.on("request", (request) => {
+    const local = request.url().startsWith(baseURL) || /^(blob|data):/.test(request.url());
+    if (!local || request.postData()) problems.push(`request: ${request.url()}`);
+  });
+  page.problems = problems;
+  await page.goto("./");
+  await page.waitForSelector("html[data-ready]");
+});
+
+test.afterEach(async ({ page }) => {
+  expect(page.problems).toEqual([]);
+});
+
+for (const strength of ["Nibble", "Bite", "Drain"]) {
+  test(`Should_OfferAVerifiedFile_When_StrengthIs${strength}`, async ({ page }) => {
+    await page.setInputFiles("#file", pdf(withPhoto));
+    await page.getByRole("radio", { name: strength }).check();
+    await page.getByRole("button", { name: "Shrink" }).click();
+    await expect(page.locator("#result-title")).toContainText("→");
+    await expect(page.locator("#check-visual")).toContainText(strength === "Nibble" ? "1, 4" : "1, 2, 4");
+    await expect(page.locator("#compare canvas")).toHaveCount(2);
+    const waiting = page.waitForEvent("download");
+    await page.locator("#download").click();
+    const download = await waiting;
+    expect(download.suggestedFilename()).toBe("report-vampdf.pdf");
+    const bytes = await readFile(await download.path());
+    expect(bytes.length).toBeLessThan(withPhoto.length);
+    await withTempDir(async (dir) => expect(await qpdfCheck(await writeTemp(dir, "x.pdf", bytes))).toBe(""));
+  });
+}
+
+test("Should_KeepTheOriginal_When_SignedAndNotConfirmed", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(fixtures.signed));
+  await page.getByRole("button", { name: "Shrink" }).click();
+  await expect(page.getByRole("dialog")).toContainText("digital signature invalid");
+  await expect(page.getByRole("button", { name: "Keep the original" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#view-options")).toBeVisible();
+});
+
+test("Should_ExplainWhy_When_FileCannotBeOpened", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(fixtures["encrypted-user"]));
+  await expect(page.getByRole("alert")).toContainText("protected");
+  await page.getByRole("button", { name: "Choose another file" }).click();
+  await page.setInputFiles("#file", pdf(Buffer.from("hello")));
+  await expect(page.getByRole("alert")).toContainText("does not look like a PDF");
+});
+
+test("Should_ShowFileNameAsText_When_ItContainsHtml", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(withPhoto, "<img src=x>.pdf"));
+  await expect(page.locator("#file-name")).toHaveText("<img src=x>.pdf");
+});
+
+test("Should_KeepTheDocument_When_LanguageChanges", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(withPhoto));
+  await expect(page.locator("#file-info")).toContainText("4 pages");
+  await page.locator("#language").selectOption("pt-BR");
+  await expect(page.locator("#file-info")).toContainText("4 páginas");
+  await expect(page.locator("#start")).toHaveText("Diminuir");
+});
+
+test("Should_KeepTheDocument_When_WorkIsCancelled", async ({ page }) => {
+  const scan = await jpeg("rgb", 2480, 3508, 61);
+  // A trailing comment makes every image unique, so there is enough work to interrupt.
+  const pages = Array.from({ length: 16 }, (_, i) => (b) => ({
+    content: draw("Im", 595, 842),
+    resources: `/XObject << /Im ${jpegImage(b, Buffer.concat([scan, Buffer.from(`\n${i}`)]), 2480, 3508, "/DeviceRGB")} 0 R >>`,
+  }));
+  await page.setInputFiles("#file", pdf(simple({ pages }).bytes));
+  await page.getByRole("button", { name: "Shrink" }).click();
+  await expect(page.locator("#work-saved")).toContainText("removed");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("#view-options")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Cancelled");
+  await expect.poll(() => page.workers().length).toBe(0);
+});
+
+test("Should_StayUsable_When_TheEngineCrashes", async ({ page, context }) => {
+  await context.route("**/vampdf.wasm", (route) => route.fulfill({ contentType: "application/wasm", body: "broken" }));
+  await page.setInputFiles("#file", pdf(withPhoto));
+  await expect(page.getByRole("alert")).toContainText("stopped unexpectedly");
+  await context.unroute("**/vampdf.wasm");
+  await page.getByRole("button", { name: "Choose another file" }).click();
+  await page.setInputFiles("#file", pdf(withPhoto));
+  await expect(page.locator("#file-info")).toContainText("4 pages");
+});
+
+/** Runs the same visual gate the app uses, on two files given by the test. */
+const compare = (page, before, after, numbers, strength) =>
+  page.evaluate(async ([one, two, list, level]) => {
+    const { comparePages, openPreview } = await import("./src/preview.js");
+    const blob = (text) => new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]);
+    const [a, b] = [await openPreview(blob(one)), await openPreview(blob(two))];
+    const verdict = await comparePages(a.pdf, b.pdf, list ?? Array.from({ length: a.pdf.numPages }, (_, i) => i + 1), level);
+    await Promise.all([a.destroy(), b.destroy()]);
+    return verdict;
+  }, [Buffer.from(before).toString("base64"), Buffer.from(after).toString("base64"), numbers, strength]);
+
+/** A 300 dpi scan of a printed photo: black dots on white, the hardest case for resampling. */
+async function halftone() {
+  const [w, h, cell] = [1600, 2000, 6];
+  const dots = Buffer.alloc(w * h * 3, 255);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const radius = (cell / 2) * (0.3 + 0.7 * (y / h));
+      const inside = Math.hypot((x % cell) - cell / 2 + 0.5, (y % cell) - cell / 2 + 0.5) < radius;
+      if (inside) dots.fill(20, (y * w + x) * 3, (y * w + x) * 3 + 3);
+    }
+  }
+  const full = (add) => simple({ pages: [(b) => ({ content: draw("Im", 384, 480), resources: `/XObject << /Im ${add(b)} 0 R >>` })] }).bytes;
+  const lossless = full((b) => b.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /BitsPerComponent 8 /ColorSpace /DeviceRGB`, dots, { deflate: true }));
+  const { data, width, height } = await withTempDir(async (dir) => {
+    await run("pdftoppm", ["-jpeg", "-jpegopt", "quality=92", "-r", "300", "-singlefile", await writeTemp(dir, "x.pdf", lossless), `${dir}/scan`]);
+    const bytes = await readFile(`${dir}/scan.jpg`);
+    const frame = bytes.indexOf(Buffer.from([0xff, 0xc0]));
+    return { data: bytes, height: bytes.readUInt16BE(frame + 5), width: bytes.readUInt16BE(frame + 7) };
+  });
+  return simple({ pages: [(b) => ({ content: draw("Im", 595, 842), resources: `/XObject << /Im ${jpegImage(b, data, width, height, "/DeviceRGB")} 0 R >>` })] }).bytes;
+}
+
+for (const [level, strength] of Object.entries(Strength)) {
+  test(`Should_PassTheVisualCheck_When_OutputIsGood_${level}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const module = await WebAssembly.compile(await readFile(wasmPath));
+    const worst = { pixel: 0, mean: 0, block: 0 };
+    for (const { name, bytes, status } of [...(await makeFixtures()), { name: "photo", bytes: withPhoto, status: Status.OK }]) {
+      if (status !== Status.OK) continue;
+      const { bytes: output } = (await Engine.load(module)).shrink(bytes, strength, { allowSigned: true });
+      if (!output) continue;
+      const verdict = await compare(page, bytes, output, null, strength);
+      for (const row of verdict.pages) for (const key in worst) worst[key] = Math.max(worst[key], row[key]);
+      expect.soft(verdict, name).toMatchObject({ ok: true });
+    }
+    if (process.env.SHOW_DIFFERENCES) console.log(test.info().project.name, level, JSON.stringify(worst));
+  });
+}
+
+test("Should_OfferAnotherStrength_When_DrainErasesPrintedDots", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(await halftone()));
+  await page.getByRole("radio", { name: "Drain" }).check();
+  await page.getByRole("button", { name: "Shrink" }).click();
+  await expect(page.getByRole("alert")).toContainText("looked different from the original in our check (page 1)");
+  await page.getByRole("button", { name: "Try another strength" }).click();
+  await page.getByRole("radio", { name: "Bite" }).check();
+  await page.getByRole("button", { name: "Shrink" }).click();
+  await expect(page.locator("#result-title")).toContainText("→");
+});
+
+test("Should_RefuseTheFile_When_APageWasDamaged", async ({ page }) => {
+  const document = (seed, side, extra = []) => simple({
+    pages: [(b) => ({ content: draw("Im", side, side), resources: `/XObject << /Im ${rawImage(b, 100, 100, 3, { seed })} 0 R >>` }), ...extra],
+  }).bytes;
+  const good = document(1, 100);
+  const cases = [
+    [document(2, 100), "pixels"],
+    [document(1, 90), "pixels"],
+    [simple({ pages: [textPage(0)] }).bytes, "text"],
+    [document(1, 100, [textPage(0)]), "pages"],
+  ];
+  for (const [bad, reason] of cases) {
+    for (const strength of Object.values(Strength)) {
+      expect(await compare(page, good, bad, [1], strength), reason).toMatchObject({ ok: false, reason });
+    }
+  }
+});
