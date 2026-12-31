@@ -159,9 +159,9 @@ async function start() {
   let state = { done: 0, total: 0, imageBytesBefore: 0, imageBytesAfter: 0 };
   say(() => {
     const writing = state.total > 0 && state.done === state.total;
-    $("work-title").textContent = writing
-      ? t("work.writing")
-      : t("work.shrinking", { done: number(state.done), total: number(state.total) });
+    $("work-title").textContent = state.total === 0
+      ? t("file.reading")
+      : writing ? t("work.writing") : t("work.shrinking", { done: number(state.done), total: number(state.total) });
     const saved = state.imageBytesBefore - state.imageBytesAfter;
     $("work-saved").textContent = saved > 0 ? t("work.saved", { size: size(saved) }) : "";
   });

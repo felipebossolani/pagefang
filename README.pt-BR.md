@@ -6,7 +6,11 @@ Diminua PDFs no navegador, sem enviar o arquivo. O motor é escrito em [Blood](h
 
 ![O nome PDFang, com duas presas mordendo uma folha de papel](web/cards/pt-BR.png)
 
-**Situação:** diminuir já funciona. Juntar, dividir e organizar vêm a seguir, e o site público ainda não está no ar.
+**[Abrir o PDFang](https://felipebossolani.github.io/pdfang/pt-br/)** · [Ver o vídeo](docs/media/pdfang-pt-BR.mp4)
+
+**Situação:** diminuir já funciona, inclusive sem internet. Juntar, dividir e organizar vêm a seguir.
+
+![Um PDF é solto na página, mordido por duas presas, e vai de 54,4 MB para 5,6 MB](docs/media/pdfang-pt-BR.gif)
 
 ## O que ele faz
 

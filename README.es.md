@@ -6,7 +6,11 @@ Reduce PDF en el navegador, sin subirlos. El motor está escrito en [Blood](http
 
 ![El nombre PDFang, con dos colmillos mordiendo una hoja de papel](web/cards/es.png)
 
-**Estado:** reducir ya funciona. Unir, dividir y organizar es lo siguiente, y el sitio público aún no está en línea.
+**[Abrir PDFang](https://felipebossolani.github.io/pdfang/es/)** · [Ver el video](docs/media/pdfang-es.mp4)
+
+**Estado:** reducir ya funciona, también sin internet. Unir, dividir y organizar es lo siguiente.
+
+![Un PDF cae en la página, dos colmillos lo muerden y pasa de 54,4 MB a 5,6 MB](docs/media/pdfang-es.gif)
 
 ## Qué hace
 
