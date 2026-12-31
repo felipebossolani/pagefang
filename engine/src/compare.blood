@@ -1,0 +1,174 @@
+/// Independent check of an output file: walks both documents in lockstep and
+/// reports the first place where they stop meaning the same thing.
+namespace vampdf
+
+@derive(Copy, Eq, Show)
+pub enum Mismatch {
+    Kind,
+    Value,
+    Key,
+    Count,
+    StreamData,
+    /// One source object was mapped to two different output objects.
+    Identity,
+}
+
+/// One parsed file together with its bytes.
+pub struct Side {
+    pub data: Vec<u8>,
+    pub doc: pdf.Doc,
+}
+
+pub fn open_side(move data: Vec<u8>) -> Side fails { pdf.Error } {
+    let doc = pdf.parse_doc(data.view_of())?
+    Side { data, doc }
+}
+
+priv struct Walk {
+    /// Output object number already paired with each source object number.
+    priv pairs: Vec<u32>,
+    priv queue: Vec<(pdf.ObjId, pdf.ObjId)>,
+}
+
+/// Fails with `Mismatch` when `b` lost or changed anything reachable in `a`.
+pub fn compare_documents(
+    a: [u8],
+    mut da: pdf.Doc,
+    b: [u8],
+    mut db: pdf.Doc,
+) fails { pdf.Error, Mismatch } {
+    let w = Walk { pairs: [], queue: [] }
+    pair_trailer(a, mut da, b, mut db, mut w, da.root_ref, db.root_ref)?
+    pair_trailer(a, mut da, b, mut db, mut w, da.info_ref, db.info_ref)?
+    let head: u64 = 0
+    while head < w.queue.len() {
+        let (x, y) = w.queue[head]
+        head += 1
+        compare_value(a, mut da, b, mut db, mut w, x, y, 0)?
+    }
+}
+
+priv fn pair_trailer(
+    a: [u8],
+    mut da: pdf.Doc,
+    b: [u8],
+    mut db: pdf.Doc,
+    mut w: Walk,
+    x: Option<(u32, u16)>,
+    y: Option<(u32, u16)>,
+) fails { pdf.Error, Mismatch } {
+    let .Some((xn, xg)) = x else {
+        if y is .Some(_) { fail Mismatch.Count }
+        return
+    }
+    let xid = pdf.arena_push(mut da.arena, .Ref { num: xn, gen: xg })?
+    let yid = match y {
+        .Some((yn, yg)) => pdf.arena_push(mut db.arena, .Ref { num: yn, gen: yg })?,
+        .None => pdf.arena_push(mut db.arena, .Null)?,
+    }
+    compare_value(a, mut da, b, mut db, mut w, xid, yid, 0)?
+}
+
+priv fn compare_value(
+    a: [u8],
+    mut da: pdf.Doc,
+    b: [u8],
+    mut db: pdf.Doc,
+    mut w: Walk,
+    x: pdf.ObjId,
+    y: pdf.ObjId,
+    depth: u64,
+) fails { pdf.Error, Mismatch } {
+    if depth > pdf.MAX_DEPTH + 2 { fail pdf.Error.DepthLimitExceeded }
+    let vx = pdf.arena_get(da.arena, x)
+    let vy = pdf.arena_get(db.arena, y)
+    if vx is .Ref { num: xn, .. } {
+        let rx = pdf.resolve_obj(a, mut da, x)?
+        let ry = pdf.resolve_obj(b, mut db, y)?
+        if pdf.arena_get(da.arena, rx) is .Null {
+            if !(pdf.arena_get(db.arena, ry) is .Null) { fail Mismatch.Value }
+            return
+        }
+        let .Ref { num: yn, .. } = vy else { fail Mismatch.Kind }
+        let idx = xn.to_u64()
+        if w.pairs.len() <= idx { w.pairs.append_move(Vec.filled(idx + 1 - w.pairs.len(), 0u32)) }
+        if w.pairs[idx] == 0u32 {
+            w.pairs[idx] = yn
+            w.queue.push((rx, ry))
+        } else if w.pairs[idx] != yn {
+            fail Mismatch.Identity
+        }
+        return
+    }
+    match (vx, vy) {
+        (.Null, .Null) => {},
+        (.Bool(p), .Bool(q)) => if p != q { fail Mismatch.Value },
+        (.Int(p), .Int(q)) => if p != q { fail Mismatch.Value },
+        (.Real(p), .Real(q)) => same_span(a, da, p, b, db, q)?,
+        (.Str(p), .Str(q)) => same_span(a, da, p, b, db, q)?,
+        (.Name(p), .Name(q)) => same_span(a, da, p, b, db, q)?,
+        (.Array { start: ps, len: pn }, .Array { start: qs, len: qn }) => {
+            if pn != qn { fail Mismatch.Count }
+            for i in 0..pn.to_u64() {
+                let xi = da.arena.items()[ps.to_u64() + i]
+                let yi = db.arena.items()[qs.to_u64() + i]
+                compare_value(a, mut da, b, mut db, mut w, xi, yi, depth + 1)?
+            }
+        },
+        (.Dict { .. }, .Dict { .. }) => compare_dict(a, mut da, b, mut db, mut w, x, y, false, depth)?,
+        (
+            .Stream { dict: pd, data_start: ps, data_len: pn, .. },
+            .Stream { dict: qd, data_start: qs, data_len: qn, .. },
+        ) => {
+            compare_dict(a, mut da, b, mut db, mut w, pd, qd, true, depth)?
+            if !std.bytes.eq(a[ps..(ps + pn)], b[qs..(qs + qn)]) { fail Mismatch.StreamData }
+        },
+        _ => fail Mismatch.Kind,
+    }
+}
+
+priv fn same_span(
+    a: [u8],
+    da: pdf.Doc,
+    p: pdf.ByteSpan,
+    b: [u8],
+    db: pdf.Doc,
+    q: pdf.ByteSpan,
+) fails { Mismatch } {
+    if !std.bytes.eq(span_bytes(a, da, p), span_bytes(b, db, q)) { fail Mismatch.Value }
+}
+
+/// Entries of a dictionary, without /Length when it belongs to a stream.
+priv fn dict_entries(data: [u8], doc: pdf.Doc, id: pdf.ObjId, is_stream: bool) -> Vec<pdf.DictEntry> {
+    let out: Vec<pdf.DictEntry> = []
+    if pdf.arena_get(doc.arena, id) is .Dict { start, len } {
+        for i in 0..len.to_u64() {
+            let entry = doc.arena.entries()[start.to_u64() + i]
+            if is_stream && key_is(data, doc, entry.key, "Length") { continue }
+            out.push(entry)
+        }
+    }
+    out
+}
+
+priv fn compare_dict(
+    a: [u8],
+    mut da: pdf.Doc,
+    b: [u8],
+    mut db: pdf.Doc,
+    mut w: Walk,
+    x: pdf.ObjId,
+    y: pdf.ObjId,
+    is_stream: bool,
+    depth: u64,
+) fails { pdf.Error, Mismatch } {
+    let xs = dict_entries(a, da, x, is_stream)
+    let ys = dict_entries(b, db, y, is_stream)
+    if xs.len() != ys.len() { fail Mismatch.Count }
+    for i in 0..xs.len() {
+        let ex = xs[i]
+        let ey = ys[i]
+        if !std.bytes.eq(span_bytes(a, da, ex.key), span_bytes(b, db, ey.key)) { fail Mismatch.Key }
+        compare_value(a, mut da, b, mut db, mut w, ex.val, ey.val, depth + 1)?
+    }
+}

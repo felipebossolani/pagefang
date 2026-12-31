@@ -1,0 +1,21 @@
+/// VamPDF engine: rewrites PDF files without losing anything. No host access.
+Package {
+    name: "vampdf",
+    toolchain: "0.0.28",
+    caps: [],
+    ffi: Ffi {
+        symbols: [
+            "vampdf_new",
+            "vampdf_push",
+            "vampdf_round_trip",
+            "vampdf_output_len",
+            "vampdf_pull",
+            "vampdf_report",
+            "vampdf_drop",
+        ],
+    },
+    deps: [
+        Dep { name: "pdf", source: .Blood },
+        Dep { name: "image", source: .Blood },
+    ],
+}

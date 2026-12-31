@@ -1,0 +1,347 @@
+/// Full-document writer. Every object reachable from the trailer is written back,
+/// so catalog features (forms, bookmarks, tags, attachments) survive.
+namespace vampdf
+
+pub const OBJSTM_BATCH: u64 = 200
+priv const LEVEL: u8 = 9
+
+@derive(Copy, Eq, Show)
+pub enum Layout {
+    /// One classic xref table and no object streams, valid for any PDF version.
+    Classic,
+    /// Object streams plus an xref stream (PDF 1.5 and later).
+    Compact,
+}
+
+@derive(Copy)
+priv enum Place {
+    Missing,
+    At { offset: u64 },
+    In { stream: u32, slot: u32 },
+}
+
+pub struct Output {
+    priv buf: std.bytes.Bytes,
+    priv places: Vec<Place>,
+}
+
+/// Keeps the layout family of the source, so a PDF 1.4 archive stays valid 1.4.
+pub fn source_layout(doc: pdf.Doc) -> Layout {
+    if doc.has_xref_stream { .Compact } else { .Classic }
+}
+
+pub fn write_document(data: [u8], doc: pdf.Doc, g: Graph, layout: Layout) -> Vec<u8> fails { pdf.Error } {
+    let o = Output {
+        buf: std.bytes.Bytes.with_capacity(std.num.min<u64>(data.len() + 4096, pdf.MAX_FILE_SIZE)),
+        places: Vec.filled(g.objs.len() + 1, Place.Missing),
+    }
+    write_header(mut o.buf, doc.version, layout)
+    let loose: Vec<u32> = []
+    for i in 0..g.objs.len() {
+        let num = (i + 1).to_u32()
+        let id = g.objs[i]
+        let is_stream = pdf.arena_get(doc.arena, id) is .Stream { .. }
+        if layout is .Compact && !is_stream && num != g.root {
+            loose.push(num)
+            continue
+        }
+        begin_object(mut o, num)
+        if pdf.arena_get(doc.arena, id) is .Stream { dict, data_start, data_len, .. } {
+            write_stream(mut o.buf, data, doc, g, dict, data_start, data_len)?
+        } else {
+            write_value(mut o.buf, data, doc, g, id, 0)?
+        }
+        o.buf.push_str("\nendobj\n")
+        check_size(o.buf)?
+    }
+    write_object_streams(mut o, data, doc, g, loose)?
+    let ids = source_file_id(data, doc)
+    match layout {
+        .Classic => write_classic_xref(mut o, data, doc, g, ids),
+        .Compact => write_xref_stream(mut o, data, doc, g, ids),
+    }
+    check_size(o.buf)?
+    o.buf.into_vec()
+}
+
+priv fn check_size(buf: std.bytes.Bytes) fails { pdf.Error } {
+    if buf.len() > pdf.MAX_FILE_SIZE { fail .LimitExceeded { what: "output PDF size" } }
+}
+
+priv fn write_header(mut buf: std.bytes.Bytes, version: pdf.Version, layout: Layout) {
+    let minor = version.minor
+    if layout is .Compact && version.major == 1u8 && minor < 5u8 { minor = 5 }
+    buf.push_str("%PDF-")
+    buf.push_u64(version.major.to_u64())
+    buf.push_str(".")
+    buf.push_u64(minor.to_u64())
+    // Four bytes above 127 mark the file as binary for transfer tools.
+    buf.push_bytes([10, 37, 226, 227, 207, 211, 10])
+}
+
+priv fn begin_object(mut o: Output, num: u32) {
+    o.places[num.to_u64()] = .At { offset: o.buf.len() }
+    o.buf.push_u64(num.to_u64())
+    o.buf.push_str(" 0 obj\n")
+}
+
+priv fn write_stream(
+    mut buf: std.bytes.Bytes,
+    data: [u8],
+    doc: pdf.Doc,
+    g: Graph,
+    dict: pdf.ObjId,
+    start: u64,
+    len: u64,
+) fails { pdf.Error } {
+    let .Dict { start: first, len: count } = pdf.arena_get(doc.arena, dict) else { fail .InvalidStream { obj_num: 0 } }
+    if start > data.len() || len > data.len() - start { fail .InvalidStream { obj_num: 0 } }
+    buf.push_str("<<")
+    for i in 0..count.to_u64() {
+        let entry = doc.arena.entries()[first.to_u64() + i]
+        if key_is(data, doc, entry.key, "Length") { continue }
+        write_name(mut buf, span_bytes(data, doc, entry.key))
+        write_value(mut buf, data, doc, g, entry.val, 1)?
+    }
+    buf.push_str("/Length ")
+    buf.push_u64(len)
+    buf.push_str(">>\nstream\n")
+    buf.push_bytes(data[start..(start + len)])
+    buf.push_str("\nendstream")
+}
+
+/// Numbers, keywords and references need a space after another regular character.
+priv fn separate(mut buf: std.bytes.Bytes) {
+    if buf.is_empty() { return }
+    let last = buf.byte(buf.len() - 1)
+    if last == '<' || last == '>' || last == '[' || last == ']' || last == '(' || last == ')' || last <= 32u8 { return }
+    buf.push_byte(' ')
+}
+
+pub fn write_value(
+    mut buf: std.bytes.Bytes,
+    data: [u8],
+    doc: pdf.Doc,
+    g: Graph,
+    id: pdf.ObjId,
+    depth: u64,
+) fails { pdf.Error } {
+    if depth > pdf.MAX_DEPTH + 2 { fail .DepthLimitExceeded }
+    match pdf.arena_get(doc.arena, id) {
+        .Null => { separate(mut buf); buf.push_str("null") },
+        .Bool(v) => { separate(mut buf); buf.push_str(if v { "true" } else { "false" }) },
+        .Int(v) => { separate(mut buf); buf.push_i64(v) },
+        .Real(s) => { separate(mut buf); buf.push_bytes(span_bytes(data, doc, s)) },
+        .Name(s) => write_name(mut buf, span_bytes(data, doc, s)),
+        .Str(s) => write_string(mut buf, span_bytes(data, doc, s)),
+        .Ref { num, gen } => {
+            separate(mut buf)
+            let out = g.lookup(num, gen)
+            if out == 0u32 {
+                buf.push_str("null")
+            } else {
+                buf.push_u64(out.to_u64())
+                buf.push_str(" 0 R")
+            }
+        },
+        .Array { start, len } => {
+            buf.push_str("[")
+            for i in 0..len.to_u64() {
+                write_value(mut buf, data, doc, g, doc.arena.items()[start.to_u64() + i], depth + 1)?
+            }
+            buf.push_str("]")
+        },
+        .Dict { start, len } => {
+            buf.push_str("<<")
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                write_name(mut buf, span_bytes(data, doc, entry.key))
+                write_value(mut buf, data, doc, g, entry.val, depth + 1)?
+            }
+            buf.push_str(">>")
+        },
+        .Stream { .. } => fail .Syntax { at: 0, msg: "stream inside another object" },
+    }
+}
+
+priv fn is_plain_name_byte(b: u8) -> bool {
+    if b < 33u8 || b > 126u8 { return false }
+    !(b == '#' || b == '/' || b == '%' || b == '(' || b == ')' || b == '<' || b == '>' || b == '[' || b == ']' || b == '{' || b == '}')
+}
+
+pub fn write_name(mut buf: std.bytes.Bytes, name: [u8]) {
+    buf.push_byte('/')
+    for i in 0..name.len() {
+        let b = name[i]
+        if is_plain_name_byte(b) {
+            buf.push_byte(b)
+        } else {
+            buf.push_byte('#')
+            buf.push_hex(b.to_u64(), 2, .Upper)
+        }
+    }
+}
+
+pub fn write_string(mut buf: std.bytes.Bytes, text: [u8]) {
+    buf.push_byte('(')
+    for i in 0..text.len() {
+        let b = text[i]
+        if b == '(' || b == ')' || b == '\\' {
+            buf.push_byte('\\')
+            buf.push_byte(b)
+        } else if b == '\r' {
+            // A raw CR inside a literal string would be read back as LF.
+            buf.push_str("\\r")
+        } else {
+            buf.push_byte(b)
+        }
+    }
+    buf.push_byte(')')
+}
+
+priv fn write_object_streams(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, loose: Vec<u32>) fails { pdf.Error } {
+    let at: u64 = 0
+    while at < loose.len() {
+        let end = std.num.min<u64>(at + OBJSTM_BATCH, loose.len())
+        let stream_num = o.places.len().to_u32()
+        o.places.push(.Missing)
+        let index = std.bytes.Bytes.new()
+        let body = std.bytes.Bytes.new()
+        for i in at..end {
+            let num = loose[i]
+            o.places[num.to_u64()] = .In { stream: stream_num, slot: (i - at).to_u32() }
+            index.push_u64(num.to_u64())
+            index.push_str(" ")
+            index.push_u64(body.len())
+            index.push_str(" ")
+            write_value(mut body, data, doc, g, g.objs[num.to_u64() - 1], 0)?
+            body.push_str("\n")
+        }
+        let first = index.len()
+        index.push_bytes(body.view_of())
+        let packed = std.compress.deflate.deflate_zlib_level(index.view_of(), LEVEL)
+        begin_object(mut o, stream_num)
+        o.buf.push_str("<</Type/ObjStm/N ")
+        o.buf.push_u64(end - at)
+        o.buf.push_str("/First ")
+        o.buf.push_u64(first)
+        o.buf.push_str("/Filter/FlateDecode/Length ")
+        o.buf.push_u64(packed.len())
+        o.buf.push_str(">>\nstream\n")
+        o.buf.push_bytes(packed.view_of())
+        o.buf.push_str("\nendstream\nendobj\n")
+        check_size(o.buf)?
+        at = end
+    }
+}
+
+/// The two-string /ID of the primary trailer. The parser keeps trailer dictionaries in
+/// its arena and loads the primary one first, so the first match is the current one.
+priv fn source_file_id(data: [u8], doc: pdf.Doc) -> Option<pdf.ByteSpan> {
+    let entries = doc.arena.entries()
+    for i in 0..entries.len() {
+        if !key_is(data, doc, entries[i].key, "ID") { continue }
+        if pdf.arena_get(doc.arena, entries[i].val) is .Array { start, len: 2u32 } {
+            if pdf.arena_get(doc.arena, doc.arena.items()[start.to_u64()]) is .Str(first) { return .Some(first) }
+        }
+    }
+    .None
+}
+
+/// Keeps the permanent half of /ID and derives a new changing half from the output bytes.
+priv fn write_trailer_keys(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, ids: Option<pdf.ByteSpan>, size: u64) {
+    let sum = std.compress.deflate.adler32(o.buf.view_of()).to_u64()
+    let written = o.buf.len()
+    o.buf.push_str("/Size ")
+    o.buf.push_u64(size)
+    o.buf.push_str("/Root ")
+    o.buf.push_u64(g.root.to_u64())
+    o.buf.push_str(" 0 R")
+    if g.info != 0u32 {
+        o.buf.push_str("/Info ")
+        o.buf.push_u64(g.info.to_u64())
+        o.buf.push_str(" 0 R")
+    }
+    if ids is .Some(first) {
+        o.buf.push_str("/ID[")
+        write_string(mut o.buf, span_bytes(data, doc, first))
+        o.buf.push_str("<")
+        o.buf.push_hex(sum, 16, .Upper)
+        o.buf.push_hex(written, 16, .Upper)
+        o.buf.push_str(">]")
+    }
+}
+
+priv fn push_padded(mut buf: std.bytes.Bytes, v: u64, width: u64) {
+    let digits: u64 = 1
+    let rest = v / 10
+    while rest > 0 {
+        digits += 1
+        rest = rest / 10
+    }
+    while digits < width {
+        buf.push_byte('0')
+        digits += 1
+    }
+    buf.push_u64(v)
+}
+
+priv fn write_classic_xref(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, ids: Option<pdf.ByteSpan>) {
+    let at = o.buf.len()
+    let size = o.places.len()
+    o.buf.push_str("xref\n0 ")
+    o.buf.push_u64(size)
+    o.buf.push_str("\n0000000000 65535 f \n")
+    for i in 1..size {
+        let offset: u64 = if o.places[i] is .At { offset } { offset } else { 0 }
+        push_padded(mut o.buf, offset, 10)
+        o.buf.push_str(" 00000 n \n")
+    }
+    o.buf.push_str("trailer\n<<")
+    write_trailer_keys(mut o, data, doc, g, ids, size)
+    o.buf.push_str(">>\n")
+    write_tail(mut o.buf, at)
+}
+
+priv fn write_tail(mut buf: std.bytes.Bytes, xref_at: u64) {
+    buf.push_str("startxref\n")
+    buf.push_u64(xref_at)
+    buf.push_str("\n%%EOF\n")
+}
+
+priv const XREF_ROW: u64 = 7
+
+priv fn write_xref_stream(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, ids: Option<pdf.ByteSpan>) {
+    let num = o.places.len().to_u32()
+    let at = o.buf.len()
+    o.places.push(.At { offset: at })
+    let size = o.places.len()
+    // PNG "Up" rows: consecutive entries differ little, so this deflates well.
+    let rows = std.bytes.Bytes.with_capacity(size * (XREF_ROW + 1))
+    let prev = std.bytes.Bytes.zeroed(XREF_ROW)
+    let row = std.bytes.Bytes.with_capacity(XREF_ROW)
+    for i in 0..size {
+        row.clear()
+        match o.places[i] {
+            .Missing => { row.push_byte(0); row.push_u32_be(0); row.push_u16_be(if i == 0 { 65535 } else { 0 }) },
+            .At { offset } => { row.push_byte(1); row.push_u32_be(offset.to_u32()); row.push_u16_be(0) },
+            .In { stream, slot } => { row.push_byte(2); row.push_u32_be(stream); row.push_u16_be(slot.to_u16()) },
+        }
+        rows.push_byte(2)
+        for k in 0..XREF_ROW { rows.push_byte(sub_wrap(row.byte(k), prev.byte(k))) }
+        for k in 0..XREF_ROW { prev.set(k, row.byte(k)) }
+    }
+    let packed = std.compress.deflate.deflate_zlib_level(rows.view_of(), LEVEL)
+    o.buf.push_u64(num.to_u64())
+    o.buf.push_str(" 0 obj\n<</Type/XRef/W[1 4 2]/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns 7>>")
+    write_trailer_keys(mut o, data, doc, g, ids, size)
+    o.buf.push_str("/Length ")
+    o.buf.push_u64(packed.len())
+    o.buf.push_str(">>\nstream\n")
+    o.buf.push_bytes(packed.view_of())
+    o.buf.push_str("\nendstream\nendobj\n")
+    write_tail(mut o.buf, at)
+}
+
+@overflow(wrap)
+priv fn sub_wrap(a: u8, b: u8) -> u8 { a - b }

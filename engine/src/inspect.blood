@@ -1,0 +1,103 @@
+/// Finds document-level features the user must know about before any change.
+namespace vampdf
+
+pub const HAS_FORMS: u32 = 1
+pub const HAS_OUTLINES: u32 = 2
+pub const HAS_NAMES: u32 = 4
+pub const HAS_ATTACHMENTS: u32 = 8
+pub const HAS_DESTS: u32 = 16
+pub const HAS_TAGS: u32 = 32
+pub const HAS_LAYERS: u32 = 64
+pub const HAS_PAGE_LABELS: u32 = 128
+pub const HAS_METADATA: u32 = 256
+/// A /ByteRange exists: some revision of the file was signed.
+pub const HAS_SIGNATURE: u32 = 512
+/// A signature field exists, signed or still empty.
+pub const HAS_SIGNATURE_FIELD: u32 = 1024
+pub const IS_PDFA: u32 = 2048
+pub const HAS_JAVASCRIPT: u32 = 4096
+pub const HAS_XFA: u32 = 8192
+
+priv const MAX_METADATA: u64 = 4_194_304
+
+@derive(Copy, Eq, Show)
+pub struct Report {
+    pub pages: u32,
+    pub objects: u32,
+    pub streams: u32,
+    pub flags: u32,
+}
+
+pub fn inspect(data: [u8], mut doc: pdf.Doc, g: Graph) -> Report fails { pdf.Error } {
+    let pages = pdf.collect_pages(data, mut doc)?
+    let streams: u32 = 0
+    let flags: u32 = 0
+    for i in 0..g.objs.len() {
+        if pdf.arena_get(doc.arena, g.objs[i]) is .Stream { .. } { streams += 1 }
+        flags |= scan_value(data, doc, g.objs[i], 0)
+    }
+    let root = g.objs[g.root.to_u64() - 1]
+    flags |= catalog_flags(data, mut doc, root)?
+    Report { pages: pages.len().to_u32(), objects: g.objs.len().to_u32(), streams, flags }
+}
+
+priv fn catalog_flags(data: [u8], mut doc: pdf.Doc, root: pdf.ObjId) -> u32 fails { pdf.Error } {
+    let flags: u32 = 0
+    if lookup(data, mut doc, root, "AcroForm")? is .Some(form) {
+        if lookup(data, mut doc, form, "XFA")? is .Some(_) { flags |= HAS_XFA }
+        if lookup(data, mut doc, form, "Fields")? is .Some(fields) {
+            if pdf.arena_get(doc.arena, fields) is .Array { len, .. } && len > 0u32 { flags |= HAS_FORMS }
+        }
+    }
+    if lookup(data, mut doc, root, "Outlines")? is .Some(outlines) {
+        if lookup(data, mut doc, outlines, "First")? is .Some(_) { flags |= HAS_OUTLINES }
+    }
+    if lookup(data, mut doc, root, "Names")? is .Some(names) {
+        flags |= HAS_NAMES
+        if lookup(data, mut doc, names, "Dests")? is .Some(_) { flags |= HAS_DESTS }
+    }
+    if lookup(data, mut doc, root, "Dests")? is .Some(_) { flags |= HAS_DESTS }
+    if lookup(data, mut doc, root, "StructTreeRoot")? is .Some(_) { flags |= HAS_TAGS }
+    if lookup(data, mut doc, root, "OCProperties")? is .Some(_) { flags |= HAS_LAYERS }
+    if lookup(data, mut doc, root, "PageLabels")? is .Some(_) { flags |= HAS_PAGE_LABELS }
+    if lookup(data, mut doc, root, "Metadata")? is .Some(meta) {
+        flags |= HAS_METADATA
+        if is_pdfa(data, doc, meta) { flags |= IS_PDFA }
+    }
+    flags
+}
+
+priv fn is_pdfa(data: [u8], doc: pdf.Doc, meta: pdf.ObjId) -> bool {
+    let .Stream { dict, data_start, data_len, .. } = pdf.arena_get(doc.arena, meta) else { return false }
+    let raw = data[data_start..(data_start + data_len)]
+    let xmp = pdf.decode_stream_with_dict(
+        data, doc.arena, doc.objstm_pool.view_of(), dict, raw, MAX_METADATA,
+    ) ?? []
+    std.bytes.find(xmp.view_of(), 0, xmp.len(), "http://www.aiim.org/pdfa/ns/id/") < xmp.len()
+}
+
+/// Flags found by key at any depth of one object, without following references.
+priv fn scan_value(data: [u8], doc: pdf.Doc, id: pdf.ObjId, depth: u64) -> u32 {
+    if depth > pdf.MAX_DEPTH + 2 { return 0 }
+    let flags: u32 = 0
+    match pdf.arena_get(doc.arena, id) {
+        .Array { start, len } => {
+            for i in 0..len.to_u64() {
+                flags |= scan_value(data, doc, doc.arena.items()[start.to_u64() + i], depth + 1)
+            }
+        },
+        .Dict { start, len } => {
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                if key_is(data, doc, entry.key, "ByteRange") { flags |= HAS_SIGNATURE }
+                if key_is(data, doc, entry.key, "FT") && name_is(data, doc, entry.val, "Sig") { flags |= HAS_SIGNATURE_FIELD }
+                if key_is(data, doc, entry.key, "JS") || key_is(data, doc, entry.key, "JavaScript") { flags |= HAS_JAVASCRIPT }
+                if key_is(data, doc, entry.key, "EmbeddedFiles") || key_is(data, doc, entry.key, "EF") { flags |= HAS_ATTACHMENTS }
+                flags |= scan_value(data, doc, entry.val, depth + 1)
+            }
+        },
+        .Stream { dict, .. } => flags |= scan_value(data, doc, dict, depth + 1),
+        _ => {},
+    }
+    flags
+}

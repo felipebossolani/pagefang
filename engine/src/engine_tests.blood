@@ -1,0 +1,92 @@
+namespace vampdf
+
+/// Classic PDF from object bodies; object 1 is the catalog.
+priv fn build_pdf(bodies: [str]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let offsets: Vec<u64> = []
+    out.push_str("%PDF-1.4\n")
+    for i in 0..bodies.len() {
+        offsets.push(out.len())
+        out.push_u64(i + 1)
+        out.push_str(" 0 obj\n")
+        out.push_str(bodies[i])
+        out.push_str("\nendobj\n")
+    }
+    let at = out.len()
+    out.push_str("xref\n0 ")
+    out.push_u64(bodies.len() + 1)
+    out.push_str("\n0000000000 65535 f \n")
+    for i in 0..offsets.len() {
+        push_padded(mut out, offsets[i], 10)
+        out.push_str(" 00000 n \n")
+    }
+    out.push_str("trailer\n<< /Size ")
+    out.push_u64(bodies.len() + 1)
+    out.push_str(" /Root 1 0 R >>\n")
+    write_tail(mut out, at)
+    out.into_vec()
+}
+
+priv const CATALOG: str = "<< /Type /Catalog /Pages 2 0 R /Lang (en) >>"
+priv const TREE: str = "<< /Type /Pages /Count 1 /Kids [3 0 R] >>"
+priv const PAGE: str = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents 4 0 R >>"
+priv const CONTENT: str = "<< /Length 3 >>\nstream\nq Q\nendstream"
+
+priv fn difference(a: Vec<u8>, b: Vec<u8>) -> Option<Mismatch> fails { pdf.Error } {
+    let da = pdf.parse_doc(a.view_of())?
+    let db = pdf.parse_doc(b.view_of())?
+    try {
+        compare_documents(a.view_of(), mut da, b.view_of(), mut db)?
+        .None
+    } catch {
+        Mismatch.Kind => .Some(.Kind),
+        Mismatch.Value => .Some(.Value),
+        Mismatch.Key => .Some(.Key),
+        Mismatch.Count => .Some(.Count),
+        Mismatch.StreamData => .Some(.StreamData),
+        Mismatch.Identity => .Some(.Identity),
+        e => fail e,
+    }
+}
+
+test "Should_FindNoDifference_When_BothLayoutsAreWritten" {
+    let source = build_pdf([CATALOG, TREE, PAGE, CONTENT])
+    let doc = pdf.parse_doc(source.view_of())?
+    let g = build_graph(source.view_of(), mut doc)?
+    let classic = write_document(source.view_of(), doc, g, .Classic)?
+    let compact = write_document(source.view_of(), doc, g, .Compact)?
+    assert difference(source, classic)? == .None
+    assert difference(source, compact)? == .None
+}
+
+test "Should_ReportCount_When_CatalogEntryIsLost" {
+    let source = build_pdf([CATALOG, TREE, PAGE, CONTENT])
+    let broken = build_pdf(["<< /Type /Catalog /Pages 2 0 R >>", TREE, PAGE, CONTENT])
+    assert difference(source, broken)? == .Some(.Count)
+}
+
+test "Should_ReportValue_When_StringChanges" {
+    let source = build_pdf([CATALOG, TREE, PAGE, CONTENT])
+    let broken = build_pdf(["<< /Type /Catalog /Pages 2 0 R /Lang (eo) >>", TREE, PAGE, CONTENT])
+    assert difference(source, broken)? == .Some(.Value)
+}
+
+test "Should_ReportStreamData_When_ContentChanges" {
+    let source = build_pdf([CATALOG, TREE, PAGE, CONTENT])
+    let broken = build_pdf([CATALOG, TREE, PAGE, "<< /Length 3 >>\nstream\nq q\nendstream"])
+    assert difference(source, broken)? == .Some(.StreamData)
+}
+
+test "Should_ReportKind_When_ReferenceBecomesNull" {
+    let source = build_pdf([CATALOG, TREE, PAGE, CONTENT])
+    let broken = build_pdf([CATALOG, TREE, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents null >>", CONTENT])
+    assert difference(source, broken)? == .Some(.Kind)
+}
+
+test "Should_ReportIdentity_When_SharedObjectIsSplit" {
+    let shared = "<< /Type /Catalog /Pages 2 0 R /A 5 0 R /B 5 0 R >>"
+    let split = "<< /Type /Catalog /Pages 2 0 R /A 5 0 R /B 6 0 R >>"
+    let source = build_pdf([shared, TREE, PAGE, CONTENT, "(x)", "(x)"])
+    let broken = build_pdf([split, TREE, PAGE, CONTENT, "(x)", "(x)"])
+    assert difference(source, broken)? == .Some(.Identity)
+}

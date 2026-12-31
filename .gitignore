@@ -1,0 +1,27 @@
+# Personal documents: never commit
+private-samples/
+
+# Blood
+.blood/
+
+# Local tools and build output
+.toolchain/
+node_modules/
+dist/
+build/
+*.wasm
+
+# Downloaded test corpus
+.corpus/
+
+# Test output and UI screenshots
+test-results/
+playwright-report/
+screenshots/
+tests/fixtures/generated/
+
+# System and editor
+.DS_Store
+*.log
+.env*
+.claude/

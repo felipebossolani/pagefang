@@ -1,0 +1,118 @@
+/// Reachable-object graph of one source document, numbered for the output file.
+namespace vampdf
+
+pub const MAX_OBJECTS: u64 = 1_000_000
+
+/// Output number of a source object. `out == 0` means "not in the output".
+@derive(Copy)
+priv struct RefSlot {
+    priv gen: u16,
+    priv out: u32,
+}
+
+/// `objs[n - 1]` is the source object written as output object `n`.
+pub struct Graph {
+    pub objs: Vec<pdf.ObjId>,
+    pub root: u32,
+    pub info: u32,
+    priv slots: Vec<RefSlot>,
+}
+
+pub fn build_graph(data: [u8], mut doc: pdf.Doc) -> Graph fails { pdf.Error } {
+    let g = Graph { objs: [], root: 0, info: 0, slots: [] }
+    let .Some((root_num, root_gen)) = doc.root_ref else { fail .InvalidTrailer }
+    g.root = intern(data, mut doc, mut g, root_num, root_gen)?
+    if g.root == 0u32 { fail .InvalidTrailer }
+    if doc.info_ref is .Some((info_num, info_gen)) {
+        g.info = intern(data, mut doc, mut g, info_num, info_gen)?
+    }
+    let head: u64 = 0
+    while head < g.objs.len() {
+        let id = g.objs[head]
+        head += 1
+        visit(data, mut doc, mut g, id, 0)?
+    }
+    g
+}
+
+/// Output number for the reference `num gen R`, or 0 when it means null.
+pub fn Graph.lookup(g: Graph, num: u32, gen: u16) -> u32 {
+    let idx = num.to_u64()
+    if idx >= g.slots.len() { return 0 }
+    let slot = g.slots[idx]
+    if slot.gen == gen { slot.out } else { 0 }
+}
+
+priv fn intern(data: [u8], mut doc: pdf.Doc, mut g: Graph, num: u32, gen: u16) -> u32 fails { pdf.Error } {
+    let idx = num.to_u64()
+    if idx == 0 || idx >= pdf.MAX_XREF_SIZE { return 0 }
+    let known = g.lookup(num, gen)
+    if known != 0u32 { return known }
+    // A reference to a missing, freed or wrong-generation object is null by definition.
+    let probe = pdf.arena_push(mut doc.arena, .Ref { num, gen })?
+    let target = pdf.resolve_obj(data, mut doc, probe)?
+    if pdf.arena_get(doc.arena, target) is .Null { return 0 }
+    if g.objs.len() >= MAX_OBJECTS { fail .LimitExceeded { what: "object count" } }
+    let id = pdf.get_obj(data, mut doc, num)?
+    g.objs.push(id)
+    let out = g.objs.len().to_u32()
+    if g.slots.len() <= idx { g.slots.append_move(Vec.filled(idx + 1 - g.slots.len(), RefSlot { gen: 0, out: 0 })) }
+    g.slots[idx] = RefSlot { gen, out }
+    out
+}
+
+priv fn visit(data: [u8], mut doc: pdf.Doc, mut g: Graph, id: pdf.ObjId, depth: u64) fails { pdf.Error } {
+    if depth > pdf.MAX_DEPTH + 2 { fail .DepthLimitExceeded }
+    match pdf.arena_get(doc.arena, id) {
+        .Ref { num, gen } => { let _ = intern(data, mut doc, mut g, num, gen)? },
+        .Array { start, len } => {
+            for i in 0..len.to_u64() {
+                let item = doc.arena.items()[start.to_u64() + i]
+                visit(data, mut doc, mut g, item, depth + 1)?
+            }
+        },
+        .Dict { start, len } => {
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                visit(data, mut doc, mut g, entry.val, depth + 1)?
+            }
+        },
+        .Stream { dict, .. } => {
+            let .Dict { start, len } = pdf.arena_get(doc.arena, dict) else { return }
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                // The writer always emits /Length as a direct number.
+                if key_is(data, doc, entry.key, "Length") { continue }
+                visit(data, mut doc, mut g, entry.val, depth + 1)?
+            }
+        },
+        _ => {},
+    }
+}
+
+pub fn key_is(data: [u8], doc: pdf.Doc, key: pdf.ByteSpan, lit: str) -> bool {
+    pdf.span_eq(data, doc.arena.pool(), doc.objstm_pool.view_of(), key, lit)
+}
+
+/// Bytes behind a span. Out-of-range spans read as empty instead of trapping.
+pub fn span_bytes(data: [u8], doc: pdf.Doc, s: pdf.ByteSpan) -> [u8] from { data, doc } {
+    let src: [u8] = match s.src {
+        .Main => data,
+        .Pool => doc.arena.pool(),
+        .ObjStm => doc.objstm_pool.view_of(),
+    }
+    if s.start > src.len() || s.len > src.len() - s.start { return src[0..0] }
+    src[s.start..(s.start + s.len)]
+}
+
+/// Value of `key` in the dictionary (or stream dictionary) `id`, with references resolved.
+pub fn lookup(data: [u8], mut doc: pdf.Doc, id: pdf.ObjId, key: str) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let .Some(raw) = pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), id, key) else { return .None }
+    let found = pdf.resolve_obj(data, mut doc, raw)?
+    if pdf.arena_get(doc.arena, found) is .Null { return .None }
+    .Some(found)
+}
+
+pub fn name_is(data: [u8], doc: pdf.Doc, id: pdf.ObjId, lit: str) -> bool {
+    pdf.obj_is_name(data, doc.arena, doc.objstm_pool.view_of(), id, lit)
+}

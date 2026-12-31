@@ -1,0 +1,122 @@
+/// WebAssembly surface. Returns only codes and numbers; all wording lives in the web app.
+///
+/// A session owns its bytes. The host copies the file in and the result out in
+/// chunks, so neither side ever needs a second full-size buffer.
+namespace vampdf
+
+pub const OK: u32 = 0
+pub const ERR_ENCRYPTED: u32 = 1
+pub const ERR_NOT_PDF: u32 = 2
+pub const ERR_DAMAGED: u32 = 3
+pub const ERR_LIMIT: u32 = 4
+pub const ERR_UNSUPPORTED: u32 = 5
+/// The engine read its own output back and it did not match the source.
+pub const ERR_VERIFY: u32 = 6
+pub const ERR_SESSION: u32 = 7
+
+pub struct Session {
+    priv input: Vec<u8>,
+    priv output: Vec<u8>,
+    priv report: Report,
+}
+
+pub fn status_of(e: pdf.Error) -> u32 {
+    match e {
+        .InvalidHeader => ERR_NOT_PDF,
+        .LimitExceeded { .. } | .DepthLimitExceeded => ERR_LIMIT,
+        .Unsupported { what } => if what == "encrypted PDF" { ERR_ENCRYPTED } else { ERR_UNSUPPORTED },
+        _ => ERR_DAMAGED,
+    }
+}
+
+/// Rewrites a document and proves that nothing was lost before returning it.
+pub fn round_trip(data: [u8]) -> (Vec<u8>, Report) fails { pdf.Error, Mismatch } {
+    let doc = pdf.parse_doc(data)?
+    let g = build_graph(data, mut doc)?
+    let report = inspect(data, mut doc, g)?
+    let out = write_document(data, doc, g, source_layout(doc))?
+    let after = pdf.parse_doc(out.view_of())?
+    compare_documents(data, mut doc, out.view_of(), mut after)?
+    let after_graph = build_graph(out.view_of(), mut after)?
+    if inspect(out.view_of(), mut after, after_graph)? != report { fail Mismatch.Count }
+    (out, report)
+}
+
+@export("vampdf_new")
+pub fn vampdf_new(size: u32) -> u64 {
+    if size.to_u64() > pdf.MAX_FILE_SIZE { return 0 }
+    let session = Session {
+        input: Vec.with_capacity<u8>(size.to_u64()),
+        output: [],
+        report: Report { pages: 0, objects: 0, streams: 0, flags: 0 },
+    }
+    match std.hot.try_box_new(move session) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+@export("vampdf_push")
+pub fn vampdf_push(handle: u64, chunk: [u8]) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s =>
+        if s.input.len() + chunk.len() > pdf.MAX_FILE_SIZE {
+            ERR_LIMIT
+        } else {
+            s.input.push_bytes(chunk)
+            OK
+        }
+    } ?? ERR_SESSION
+}
+
+@export("vampdf_round_trip")
+pub fn vampdf_round_trip(handle: u64) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_round_trip(mut s) } ?? ERR_SESSION
+}
+
+priv fn run_round_trip(mut s: Session) -> u32 {
+    try {
+        let (out, report) = round_trip(s.input.view_of())?
+        s.output = move out
+        s.report = report
+        OK
+    } catch {
+        Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
+        e => status_of(e),
+    }
+}
+
+@export("vampdf_output_len")
+pub fn vampdf_output_len(handle: u64) -> u32 {
+    std.hot.try_with_box<Session, u32>(handle) { s => s.output.len().to_u32() } ?? 0
+}
+
+/// Copies output bytes starting at `at` and returns how many were copied.
+@export("vampdf_pull")
+pub fn vampdf_pull(handle: u64, at: u32, mut dst: [u8]) -> u32 {
+    // Taken out and put back: a box callback may not write to the caller's `dst`.
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0 }
+    let from = std.num.min<u64>(at.to_u64(), s.output.len())
+    let n = std.num.min<u64>(dst.len(), s.output.len() - from)
+    let copied = std.slice.copy_bytes(mut dst, s.output.view_range(from, from + n)).to_u32()
+    let _ = std.hot.try_box_put<Session>(handle, move s)
+    copied
+}
+
+/// Fields: 0 pages, 1 objects, 2 streams, 3 feature flags.
+@export("vampdf_report")
+pub fn vampdf_report(handle: u64, field: u32) -> u32 {
+    std.hot.try_with_box<Session, u32>(handle) { s =>
+        match field {
+            0 => s.report.pages,
+            1 => s.report.objects,
+            2 => s.report.streams,
+            3 => s.report.flags,
+            _ => 0,
+        }
+    } ?? 0
+}
+
+@export("vampdf_drop")
+pub fn vampdf_drop(handle: u64) -> u32 {
+    if std.hot.try_box_drop<Session>(handle) { OK } else { ERR_SESSION }
+}
