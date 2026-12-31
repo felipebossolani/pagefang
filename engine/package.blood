@@ -1,7 +1,7 @@
 /// PDFang engine: rewrites PDF files without losing anything. No host access.
 Package {
     name: "pdfang",
-    toolchain: "0.0.28",
+    toolchain: "0.0.29",
     caps: [],
     ffi: Ffi {
         symbols: [

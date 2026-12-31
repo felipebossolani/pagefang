@@ -22,7 +22,7 @@ Make PDFs smaller in your browser, without uploading them. The engine is written
 
 ## Run it
 
-You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.28** (pinned).
+You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.29** (pinned).
 
 | Command | What it does |
 |---|---|
@@ -35,7 +35,7 @@ You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.28** (p
 
 ## Numbers
 
-- Engine: 280 KB gzipped, no WASM imports.
+- Engine: 265 KB gzipped, no WASM imports.
 - Out of 2,616 files in the veraPDF corpus, 2,607 passed at every strength and 9 were refused with a reason (encrypted, damaged or not a PDF).
 
 More in [PDF support](docs/pdf-support.md) and [decisions](docs/decisions.md).

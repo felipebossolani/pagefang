@@ -2,7 +2,7 @@
 
 ## Blood standard library and the `pdf` package
 
-Compiled into the WebAssembly engine. From https://github.com/anomalyco/blood, version 0.0.28.
+Compiled into the WebAssembly engine. From https://github.com/anomalyco/blood, version 0.0.29.
 MIT License
 
 Copyright (c) 2026 Anomaly

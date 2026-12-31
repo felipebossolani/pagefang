@@ -22,7 +22,7 @@ Reduce PDF en el navegador, sin subirlos. El motor está escrito en [Blood](http
 
 ## Cómo ejecutarlo
 
-Necesitas Node.js 22 o posterior, clang 16 o posterior, wasm-ld y **Blood 0.0.28** (versión fija).
+Necesitas Node.js 22 o posterior, clang 16 o posterior, wasm-ld y **Blood 0.0.29** (versión fija).
 
 | Comando | Qué hace |
 |---|---|
@@ -35,7 +35,7 @@ Necesitas Node.js 22 o posterior, clang 16 o posterior, wasm-ld y **Blood 0.0.28
 
 ## Números
 
-- Motor: 280 KB con gzip, sin imports de WASM.
+- Motor: 265 KB con gzip, sin imports de WASM.
 - De los 2616 archivos del corpus veraPDF, 2607 pasaron con todas las fuerzas y 9 se rechazaron con motivo (protegidos, dañados o que no son PDF).
 
 Más en [soporte de PDF](docs/pdf-support.md) y [decisiones](docs/decisions.md), en inglés.
