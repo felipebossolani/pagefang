@@ -2,20 +2,24 @@
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-Reduce PDF en el navegador, sin subirlos. El motor está escrito en [Blood](https://github.com/anomalyco/blood) y funciona como WebAssembly.
+Reduce, une, divide y organiza PDF en el navegador, sin subirlos. El motor está escrito en [Blood](https://github.com/anomalyco/blood) y funciona como WebAssembly.
 
 ![El nombre PDFang, con dos colmillos mordiendo una hoja de papel](web/cards/es.png)
 
 **[Abrir PDFang](https://felipebossolani.github.io/pdfang/es/)** · [Ver el video](docs/media/pdfang-es.mp4)
 
-**Estado:** reducir ya funciona, también sin internet. Unir, dividir y organizar es lo siguiente.
+**Estado:** las cuatro herramientas funcionan, también sin internet.
 
 ![Un PDF cae en la página, dos colmillos lo muerden y pasa de 54,4 MB a 5,6 MB](docs/media/pdfang-es.gif)
 
 ## Qué hace
 
-- **Mordisco** no cambia ningún píxel. **Mordida** lleva las imágenes a unos 150 dpi. **Hasta la última gota** baja a unos 100 dpi, y las fotos se ven menos nítidas.
+- **Reducir:** **Mordisco** no cambia ningún píxel. **Mordida** lleva las imágenes a unos 150 dpi. **Hasta la última gota** baja a unos 100 dpi, y las fotos se ven menos nítidas.
+- **Unir:** varios archivos, en cualquier orden, con las páginas que quieras de cada uno.
+- **Dividir:** tramos elegidos, cada tantas páginas, o un archivo por página en un ZIP.
+- **Organizar:** arrastra, gira y elimina páginas, con deshacer y rehacer. Funciona con ratón, pantalla táctil y teclado.
 - El texto, los vectores y las fuentes nunca se convierten en imagen. Se conservan formularios, marcadores, enlaces, adjuntos y etiquetas.
+- Cuando algo no puede pasar al unir o dividir, como marcadores o formularios, la página lo avisa antes de empezar.
 - Antes de ofrecer la descarga, vuelve a leer el archivo nuevo, lo compara con el original y dibuja algunas páginas de ambos. Si algo no coincide, no hay descarga.
 - Los archivos firmados exigen tu confirmación. Los protegidos y dañados se rechazan, con el motivo.
 - Sin subidas, cuentas, cookies, anuncios ni analíticas. En inglés, portugués y español.
@@ -35,7 +39,7 @@ Necesitas Node.js 22 o posterior, clang 16 o posterior, wasm-ld y **Blood 0.0.29
 
 ## Números
 
-- Motor: 265 KB con gzip, sin imports de WASM.
+- Motor: 282 KB con gzip, sin imports de WASM.
 - De los 2616 archivos del corpus veraPDF, 2607 pasaron con todas las fuerzas y 9 se rechazaron con motivo (protegidos, dañados o que no son PDF).
 
 Más en [soporte de PDF](docs/pdf-support.md) y [decisiones](docs/decisions.md), en inglés.

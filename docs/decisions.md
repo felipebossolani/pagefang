@@ -106,3 +106,31 @@ Drops fall only when an image really got smaller, and the page stack thins by th
 `tools/build-web.mjs` fills `web/index.html` with each translation and writes `/`, `/pt-br/` and `/es/`.
 The text is there before any script runs. Icons and share cards are drawn by `tools/build-images.mjs`
 and committed, so the build does not need a browser.
+
+## 16. One engine operation for merge, split and organize
+
+All three pick pages, in an order, from one or more sources. Organize keeps the catalog and rewrites only
+the page tree, `/Rotate` and page labels. Merge and split write a new catalog and carry only the pages.
+The engine then reads the output back and compares every page, and the kept catalog, with its source.
+
+## 17. A deleted page leaves nothing behind
+
+Its content, annotations, form fields and their values are not written, and references to it become null.
+Accessibility tags can repeat the text of a page, so they are dropped when a page is deleted, and the page
+says so. Bookmark titles stay, because they are visible and the user can judge them.
+
+## 18. What decides how a page looks but lives outside it
+
+Layer settings and the output color profile are in the catalog. Found with the public corpus: 40 files
+changed color when split. Split now carries both. Merge carries the layers of one file and refuses two
+files with layers, because joining them could show hidden content. It leaves out the color profile, which
+is only right for the file it came from, and says so before starting.
+
+## 19. Announced losses are enforced
+
+The features found in the sources are compared with those found in the output. If anything is missing that
+the page did not announce, the file is not offered.
+
+## 20. ZIP files are stored, not compressed
+
+PDFs are already compressed. The writer is 60 lines, has no dependency, and refuses archives over 4 GB.

@@ -2,20 +2,24 @@
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-Make PDFs smaller in your browser, without uploading them. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as WebAssembly.
+Shrink, merge, split and organize PDFs in your browser, without uploading them. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as WebAssembly.
 
 ![The name PDFang, with two fangs biting a sheet of paper](web/cards/en.png)
 
 **[Open PDFang](https://felipebossolani.github.io/pdfang/)** · [Watch the video](docs/media/pdfang-en.mp4)
 
-**Status:** Shrink works, also offline. Merge, split and organize are next.
+**Status:** the four tools work, also offline.
 
 ![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pdfang-en.gif)
 
 ## What it does
 
-- **Nibble** changes no pixel. **Bite** brings images to about 150 dpi. **Drain** goes to about 100 dpi, and photos look softer.
+- **Shrink:** **Nibble** changes no pixel. **Bite** brings images to about 150 dpi. **Drain** goes to about 100 dpi, and photos look softer.
+- **Merge:** several files, in any order, with page ranges for each one.
+- **Split:** chosen ranges, every few pages, or one file per page in a ZIP.
+- **Organize:** drag, rotate and delete pages, with undo and redo. Works with mouse, touch and keyboard.
 - Text, vectors and fonts are never turned into images. Forms, bookmarks, links, attachments and tags are kept.
+- When something cannot go along in a merge or a split, such as bookmarks or forms, the page says so before you start.
 - Before offering a download, it reads the new file back, compares it with the original, and draws sampled pages of both. If something does not match, there is no download.
 - Signed files need your explicit confirmation. Protected and damaged files are refused with a reason.
 - No uploads, accounts, cookies, ads or analytics. English, Portuguese and Spanish.
@@ -35,7 +39,7 @@ You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.29** (p
 
 ## Numbers
 
-- Engine: 265 KB gzipped, no WASM imports.
+- Engine: 282 KB gzipped, no WASM imports.
 - Out of 2,616 files in the veraPDF corpus, 2,607 passed at every strength and 9 were refused with a reason (encrypted, damaged or not a PDF).
 
 More in [PDF support](docs/pdf-support.md) and [decisions](docs/decisions.md).

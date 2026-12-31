@@ -41,6 +41,9 @@
     <link rel="modulepreload" href="{{root}}src/engine.js">
     <link rel="modulepreload" href="{{root}}src/i18n.js">
     <link rel="modulepreload" href="{{root}}src/job.js">
+    <link rel="modulepreload" href="{{root}}src/merge.js">
+    <link rel="modulepreload" href="{{root}}src/organize.js">
+    <link rel="modulepreload" href="{{root}}src/pages.js">
     <link rel="modulepreload" href="{{root}}src/preview.js">
     <script type="module" src="{{root}}src/app.js"></script>
   </head>
@@ -84,7 +87,7 @@
         <section id="view-empty" class="center">
           <h1 data-i18n="tagline"></h1>
           <p class="lead"><strong data-i18n="privacy"></strong> <a href="#proof" data-i18n="privacy.check"></a></p>
-          <input id="file" type="file" accept="application/pdf,.pdf" class="hidden-label">
+          <input id="file" type="file" accept="application/pdf,.pdf" multiple class="hidden-label">
           <label for="file" class="button primary large" data-i18n="drop.button"></label>
           <p class="soft drop-hint" data-i18n="drop.title"></p>
         </section>
@@ -92,8 +95,16 @@
         <section id="view-options" hidden>
           <h2 id="file-name" class="file-name" tabindex="-1"></h2>
           <p id="file-info" class="soft"></p>
+          <fieldset class="tools">
+            <legend class="hidden-label" data-i18n="tool.title"></legend>
+            <label><input type="radio" name="tool" value="shrink" checked><span data-i18n="tool.shrink"></span></label>
+            <label><input type="radio" name="tool" value="merge"><span data-i18n="tool.merge"></span></label>
+            <label><input type="radio" name="tool" value="split"><span data-i18n="tool.split"></span></label>
+            <label><input type="radio" name="tool" value="organize"><span data-i18n="tool.organize"></span></label>
+          </fieldset>
+          <p id="tools-one" class="soft" data-i18n="tool.one" hidden></p>
           <p id="notice-pdfa" class="notice" data-i18n="notice.pdfa" hidden></p>
-          <fieldset>
+          <fieldset id="tool-shrink">
             <legend data-i18n="strength.title"></legend>
             <label class="choice"><input type="radio" name="strength" value="0">
               <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4H15Q14 12 9.500 14Q5 12 4 4ZM25 4H36Q35 12 30.500 14Q26 12 25 4Z"/></svg>
@@ -105,8 +116,47 @@
               <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4H15Q14 25 9.500 37Q5 25 4 4ZM25 4H36Q35 25 30.500 37Q26 25 25 4Z"/></svg>
               <span><strong data-i18n="strength.drain"></strong><small data-i18n="strength.drain.help"></small></span></label>
           </fieldset>
+
+          <div id="tool-merge" class="tool" hidden>
+            <ol id="merge-list" class="merge-list" data-i18n-label="merge.list"></ol>
+            <input id="more" type="file" accept="application/pdf,.pdf" multiple class="hidden-label">
+            <label for="more" class="button" data-i18n="merge.add"></label>
+            <p class="soft" data-i18n="merge.help"></p>
+          </div>
+
+          <fieldset id="tool-split" class="tool rows" hidden>
+            <legend data-i18n="split.title"></legend>
+            <label class="row"><input type="radio" name="split" value="ranges" checked><span data-i18n="split.ranges"></span></label>
+            <div class="detail" data-for="ranges">
+              <label><span data-i18n="split.ranges.label"></span> <input id="split-ranges" type="text" autocomplete="off" aria-describedby="split-help"></label>
+              <small id="split-help" data-i18n="split.ranges.help"></small>
+              <label class="row"><input id="split-together" type="checkbox"><span data-i18n="split.together"></span></label>
+            </div>
+            <label class="row"><input type="radio" name="split" value="every"><span data-i18n="split.every"></span></label>
+            <div class="detail" data-for="every" hidden>
+              <label><span data-i18n="split.every.label"></span> <input id="split-size" type="number" min="1" step="1" value="2" inputmode="numeric"></label>
+            </div>
+            <label class="row"><input type="radio" name="split" value="single"><span data-i18n="split.single"></span></label>
+          </fieldset>
+
+          <div id="tool-organize" class="tool" hidden>
+            <p class="soft" data-i18n="organize.help"></p>
+            <div class="page-tools" role="toolbar" data-i18n-label="tool.organize">
+              <button type="button" class="button" id="page-turn" data-i18n="organize.turn"></button>
+              <button type="button" class="button" id="page-delete" data-i18n="organize.delete"></button>
+              <button type="button" class="button" id="page-earlier" data-i18n="organize.earlier"></button>
+              <button type="button" class="button" id="page-later" data-i18n="organize.later"></button>
+              <button type="button" class="button" id="page-undo" data-i18n="organize.undo"></button>
+              <button type="button" class="button" id="page-redo" data-i18n="organize.redo"></button>
+            </div>
+            <ol id="page-grid" class="page-grid" data-i18n-label="organize.pages"></ol>
+          </div>
+
+          <p id="add-problem" class="problem" role="alert"></p>
+          <p id="losses" class="notice" hidden></p>
+          <p id="deleted" class="notice" data-i18n="loss.deleted" hidden></p>
           <div class="actions">
-            <button id="start" class="button primary large" data-i18n="action.shrink"></button>
+            <button id="start" class="button primary large"></button>
             <button class="button large other-file" data-i18n="file.other"></button>
           </div>
         </section>
@@ -124,11 +174,12 @@
           <p id="result-body" class="result-body"></p>
           <p id="result-images" class="soft"></p>
           <div class="actions">
-            <a id="download" class="button primary large" data-i18n="action.download"></a>
-            <button class="button large again" data-i18n="action.again"></button>
+            <a id="download" class="button primary large"></a>
+            <button class="button large again"></button>
             <button class="button large other-file" data-i18n="file.other"></button>
           </div>
           <div id="evidence">
+            <div id="comparison">
             <h3 data-i18n="compare.title"></h3>
             <div class="compare-controls">
               <label><span data-i18n="compare.page"></span> <select id="compare-page"></select></label>
@@ -138,13 +189,15 @@
               <span id="slider-label" class="hidden-label" data-i18n="compare.slider"></span>
             </div>
             <div id="compare" class="compare" tabindex="0" role="group" aria-labelledby="slider-label"></div>
+            </div>
             <h3 data-i18n="checks.title"></h3>
             <ul class="checks">
-              <li data-i18n="checks.structure"></li>
-              <li data-i18n="checks.pages"></li>
-              <li data-i18n="checks.features"></li>
+              <li id="check-structure"></li>
+              <li id="check-pages"></li>
+              <li id="check-features"></li>
               <li id="check-visual"></li>
             </ul>
+            <p id="left-out" class="notice" hidden></p>
           </div>
         </section>
 
@@ -153,7 +206,7 @@
           <p id="error-body" class="lead"></p>
           <p class="soft" data-i18n="error.safe"></p>
           <div class="actions">
-            <button id="error-again" class="button primary large again" data-i18n="action.again"></button>
+            <button id="error-again" class="button primary large again"></button>
             <button class="button large other-file" data-i18n="file.other"></button>
           </div>
         </section>
@@ -176,7 +229,6 @@
       <div>
         <p data-i18n="about.what"></p>
         <p data-i18n="about.engine"></p>
-        <p data-i18n="about.next"></p>
         <p data-i18n="about.open"></p>
         <ul class="links">
           <li><a href="https://github.com/felipebossolani/pdfang" target="_blank" rel="noopener" data-i18n="about.repository"></a></li>

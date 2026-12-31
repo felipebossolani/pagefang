@@ -1,9 +1,16 @@
 import { Feature, Status, Strength } from "./engine.js";
-import { number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
+import { currentLanguage, number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
 import { JobError, runJob } from "./job.js";
-import { comparePages, openPreview, renderPage } from "./preview.js";
+import { MergeList } from "./merge.js";
+import { Organizer } from "./organize.js";
+import { everyPages, lossWasAnnounced, lossesOf, outputName, parseRanges, splitOutputs } from "./pages.js";
+import { comparePages, comparePairs, openPreview, renderPage } from "./preview.js";
+import { zip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
+const TOOLS = ["shrink", "merge", "split", "organize"];
+/** Most pages drawn and compared as images in one job. The engine itself compares all of them. */
+const MAX_SAMPLE = 8;
 const VIEWS = ["empty", "options", "work", "result", "error"];
 
 const ENGINE_ERRORS = {
@@ -15,7 +22,8 @@ const ENGINE_ERRORS = {
   [Status.VERIFY]: "error.verify",
 };
 
-// Everything about the open document. Replaced as a whole when another file is opened.
+// The open files ({ items: [{ file, report, range }], tool }) and the running job. Replaced as a
+// whole when other files are opened.
 let current = null;
 // Height of the page stack in pixels before anything is removed.
 const FULL_STACK = 44;
@@ -82,6 +90,7 @@ function releaseResult() {
 
 function reset() {
   releaseResult();
+  organizer.close();
   current = null;
   $("file").value = "";
   document.body.style.removeProperty("--thick");
@@ -98,45 +107,131 @@ function explain(error) {
   return ["error.crash"];
 }
 
-function fail(error) {
+const isShrink = () => current?.tool === "shrink";
+
+/** `canRetry` is true when the files are open and other options may work. */
+function fail(error, { canRetry = false, name } = {}) {
   releaseResult();
   const [key, values] = explain(error);
-  say(() => { $("error-body").textContent = t(key, values); });
-  // A softer strength can pass the comparison that a stronger one failed.
-  $("error-again").hidden = key !== "error.visual";
+  const softer = key === "error.visual" && isShrink();
+  say(() => {
+    const merging = key === "error.unsupported" && current?.tool === "merge" && !name;
+    const reason = t(merging ? "error.unsupported.merge" : key, values) + (softer ? ` ${t("error.visual.softer")}` : "");
+    $("error-body").textContent = name ? t("error.file", { name, reason }) : reason;
+    $("error-again").textContent = t(isShrink() ? "action.again" : "action.back");
+  });
+  // For Shrink, only a softer strength can help, and only with this error.
+  $("error-again").hidden = !(softer || (canRetry && !isShrink()));
   show("error", $("error-title"));
 }
 
-async function open(file) {
+/** Reads each file. Returns { items, problems }; throws only when cancelled. */
+async function inspectFiles(files, signal) {
+  const items = [];
+  const problems = [];
+  for (const file of files) {
+    try {
+      const { report } = await runJob({ type: "inspect", file }, { signal });
+      items.push({ file, report, range: "" });
+    } catch (error) {
+      if (error instanceof JobError && error.reason === "cancelled") throw error;
+      problems.push({ file, error });
+    }
+  }
+  return { items, problems };
+}
+
+function showProblems(problems) {
+  const text = () => problems.map(({ file, error }) => t("error.file", { name: file.name, reason: t(...explain(error)) })).join(" ");
+  $("add-problem").textContent = text();
+}
+
+async function open(files) {
   releaseResult();
-  const mine = (current = { file });
+  organizer.close();
+  const mine = (current = { items: [], tool: "shrink" });
   const abort = (mine.abort = new AbortController());
   say(() => { $("work-title").textContent = t("file.reading"); });
   $("work-saved").textContent = "";
   $("progress").removeAttribute("value");
   show("work", $("work-title"));
   try {
-    const { report } = await runJob({ type: "inspect", file }, { signal: abort.signal });
+    const { items, problems } = await inspectFiles(files, abort.signal);
     if (current !== mine) return;
-    mine.report = report;
+    if (items.length === 0) return fail(problems[0].error, { name: files.length > 1 ? problems[0].file.name : undefined });
+    mine.items = items;
+    if (files.length > 1) mine.tool = "merge";
     showOptions();
-  } catch (error) {
-    if (current !== mine) return;
-    if (error instanceof JobError && error.reason === "cancelled") reset();
-    else fail(error);
+    showProblems(problems);
+  } catch {
+    if (current === mine) reset();
   }
 }
 
-function showOptions() {
-  const { file, report } = current;
+/** Adds files to the merge list without leaving it. */
+async function add(files) {
+  const mine = current;
+  const abort = (mine.abort = new AbortController());
+  announce(t("file.reading"));
+  $("start").disabled = true;
+  try {
+    const { items, problems } = await inspectFiles(files, abort.signal);
+    if (current !== mine) return;
+    mine.items.push(...items);
+    announce("");
+    showOptions({ focus: false });
+    showProblems(problems);
+  } catch {
+    // Cancelled: another file was opened or the page was reset.
+  }
+}
+
+function showOptions({ focus = true } = {}) {
   setThickness(1);
-  $("file-name").textContent = file.name;
-  $("notice-pdfa").hidden = !(report.flags & Feature.PDFA);
-  say(() => {
-    const key = report.pages === 1 ? "file.info.one" : "file.info";
-    $("file-info").textContent = t(key, { size: size(file.size), pages: number(report.pages) });
-  });
-  show("options", $("file-name"));
+  $("add-problem").textContent = "";
+  chooseTool(current.tool);
+  say(describeOptions);
+  show("options", focus ? $("file-name") : undefined);
+}
+
+function chooseTool(tool) {
+  current.tool = tool;
+  document.querySelector(`input[name=tool][value=${tool}]`).checked = true;
+  for (const name of TOOLS) $(`tool-${name}`).hidden = name !== tool;
+  if (tool === "merge") mergeList.show(current.items);
+  if (tool === "organize" && organizer.file !== current.items[0].file) {
+    organizer.open(current.items[0].file, current.items[0].report.pages);
+  }
+}
+
+const listOf = (keys) => new Intl.ListFormat(currentLanguage()).format(keys.map((key) => t(key)));
+const allFlags = () => current.items.reduce((flags, { report }) => flags | report.flags, 0);
+const isTrimmed = () => current.tool === "split" || (current.tool === "organize" && organizer.list.trimmed);
+
+/** Every text of the options that depends on the files, the tool or the language. */
+function describeOptions() {
+  if (!current?.items.length) return;
+  const { items, tool } = current;
+  const [{ file }] = items;
+  const several = items.length > 1;
+  $("file-name").textContent = several ? t("merge.count", { files: number(items.length) }) : file.name;
+  const pages = items.reduce((sum, item) => sum + item.report.pages, 0);
+  const bytes = items.reduce((sum, item) => sum + item.file.size, 0);
+  $("file-info").textContent = t(pages === 1 ? "file.info.one" : "file.info", { size: size(bytes), pages: number(pages) });
+  for (const input of document.querySelectorAll("input[name=tool]")) input.disabled = several && input.value !== "merge";
+  $("tools-one").hidden = !several;
+  $("notice-pdfa").hidden = !(allFlags() & Feature.PDFA);
+  $("start").textContent = t(`action.${tool}`);
+  $("start").disabled = tool === "organize" && !organizer.list?.changed;
+  const losses = lossesOf(tool, allFlags(), tool === "organize" ? Boolean(organizer.list?.trimmed) : true);
+  $("losses").hidden = losses.length === 0 || (tool === "merge" && !several);
+  $("losses").textContent = losses.length ? t("loss.title", { list: listOf(losses) }) : "";
+  $("deleted").hidden = !(tool === "organize" && organizer.list?.trimmed);
+}
+
+function relabel() {
+  if (current?.tool === "merge") mergeList.refresh();
+  if (current?.tool === "organize") organizer.refresh();
 }
 
 function confirmSigned() {
@@ -149,10 +244,173 @@ function confirmSigned() {
   });
 }
 
+function refuseInput(input, text) {
+  input?.setAttribute("aria-invalid", "true");
+  input?.focus();
+  $("add-problem").textContent = text;
+  return null;
+}
+
+const wrongPages = (input, { file, report }) => refuseInput(input, t("pages.invalid", { name: file.name, pages: number(report.pages) }));
+
+/** Turns the options into engine work: { outputs: [{ name, picks }], keep }. Null when they are not valid. */
+function plan() {
+  const { items, tool } = current;
+  const [{ file, report }] = items;
+  for (const input of document.querySelectorAll("[aria-invalid]")) input.removeAttribute("aria-invalid");
+  $("add-problem").textContent = "";
+  if (tool === "organize") return { keep: true, outputs: [{ name: outputName(file.name, "pdfang"), picks: organizer.list.items }] };
+  if (tool === "merge") {
+    if (items.length < 2) return refuseInput(null, t("merge.need"));
+    const picks = [];
+    for (const [source, item] of items.entries()) {
+      const ranges = item.range.trim() ? parseRanges(item.range, item.report.pages) : everyPages(item.report.pages, item.report.pages);
+      if (!ranges?.length) return wrongPages(item.input, item);
+      for (const page of ranges.flat()) picks.push({ source, page });
+    }
+    return { keep: false, outputs: [{ name: outputName(file.name, "merged"), picks }] };
+  }
+  const way = document.querySelector("input[name=split]:checked").value;
+  if (way === "single") return { keep: false, outputs: splitOutputs(file.name, everyPages(report.pages, 1)) };
+  const input = $(way === "every" ? "split-size" : "split-ranges");
+  let groups = way === "every" ? everyPages(report.pages, input.valueAsNumber) : parseRanges(input.value, report.pages);
+  if (!groups?.length) return wrongPages(input, items[0]);
+  if (way === "ranges" && $("split-together").checked) groups = [groups.flat()];
+  return { keep: false, outputs: splitOutputs(file.name, groups) };
+}
+
 async function start() {
   const mine = current;
-  const allowSigned = Boolean(mine.report.flags & Feature.SIGNATURE);
+  const work = isShrink() ? null : plan();
+  if (!isShrink() && !work) return;
+  const allowSigned = Boolean(allFlags() & Feature.SIGNATURE);
   if (allowSigned && !(await confirmSigned())) return;
+  if (current !== mine) return;
+  await (work ? startPages(mine, work, allowSigned) : startShrink(mine, allowSigned));
+}
+
+function stopped(mine, abort, error) {
+  if (current !== mine) return;
+  if (abort.signal.aborted) {
+    releaseResult();
+    showOptions();
+    announce(t("work.cancelled"));
+  } else {
+    const culprit = mine.items.length > 1 ? mine.items[error?.source]?.file.name : undefined;
+    fail(error, { canRetry: true, name: culprit });
+  }
+}
+
+/** Merge, split and organize. */
+async function startPages(mine, { outputs, keep }, allowSigned) {
+  const { tool, items } = mine;
+  const flags = allFlags();
+  const trimmed = isTrimmed();
+  const losses = lossesOf(tool, flags, trimmed);
+  const abort = (mine.abort = new AbortController());
+  announce("");
+  let done = 0;
+  say(() => {
+    $("work-title").textContent = outputs.length === 1 ? t("work.building") : t("work.building.many", { done: number(done), total: number(outputs.length) });
+  });
+  $("work-saved").textContent = "";
+  if (outputs.length === 1) $("progress").removeAttribute("value");
+  else $("progress").value = 0;
+  show("work", $("work-title"));
+  try {
+    const built = await runJob({ type: "combine", files: items.map(({ file }) => file), outputs, keep, allowSigned }, {
+      signal: abort.signal,
+      onProgress: (state) => {
+        done = state.done;
+        if (outputs.length > 1) $("progress").value = done / state.total;
+        redraw();
+      },
+    });
+    const complete = built.length === outputs.length && built.every(({ report }, i) => report.pages === outputs[i].picks.length);
+    if (!complete || !built.every(({ report }) => lossWasAnnounced(tool, flags, report.flags, trimmed))) throw new CheckError("error.verify");
+    say(() => { $("work-title").textContent = t("work.checking"); });
+    $("progress").removeAttribute("value");
+    const sampled = await checkPages(mine, built, outputs, abort.signal);
+    if (current !== mine || abort.signal.aborted) return;
+    showPagesResult(built, outputs, losses, sampled, trimmed);
+  } catch (error) {
+    stopped(mine, abort, error);
+  }
+}
+
+/** Draws a sample of the new pages and of the pages they came from, and compares them. */
+async function checkPages(mine, built, outputs, signal) {
+  const all = outputs.flatMap(({ picks }, output) => picks.map((pick, i) => ({ source: 0, turn: 0, ...pick, output, number: i + 1 })));
+  // The first and last pages, the first page of each file, and turned pages say the most.
+  const telling = all.filter((pick, i) => i === 0 || i === all.length - 1 || pick.source !== all[i - 1].source || pick.output !== all[i - 1].output || pick.turn !== 0);
+  const count = Math.min(MAX_SAMPLE, telling.length);
+  const sample = Array.from({ length: count }, (_, i) => telling[Math.round((i * (telling.length - 1)) / Math.max(1, count - 1))]);
+  const opened = new Map();
+  const preview = async (key, blob) => {
+    if (!opened.has(key)) opened.set(key, await openPreview(blob));
+    return opened.get(key).pdf;
+  };
+  try {
+    const pairs = [];
+    for (const { source, page, turn, output, number: position } of sample) {
+      signal.throwIfAborted();
+      pairs.push({
+        before: await preview(`source ${source}`, mine.items[source].file),
+        from: page + 1,
+        turn,
+        after: await preview(`output ${output}`, new Blob([built[output].bytes])),
+        number: position,
+      });
+    }
+    const verdict = await comparePairs(pairs, Strength.NIBBLE, signal);
+    if (verdict.ok) return sample.length;
+    if (verdict.reason === "unreadable") throw new CheckError("error.unreadable");
+    const at = verdict.reason === "pixels" ? verdict.pages.length - 1 : verdict.pages.length;
+    throw new CheckError("error.visual", { page: number(pairs[at].number) });
+  } catch (error) {
+    if (signal.aborted || error instanceof CheckError) throw error;
+    throw new CheckError("error.preview");
+  } finally {
+    for (const { destroy } of opened.values()) destroy();
+  }
+}
+
+function showPagesResult(built, outputs, losses, sampled, trimmed) {
+  const { items, tool } = current;
+  const many = built.length > 1;
+  const blob = many
+    ? zip(built.map(({ name, bytes, crc }) => ({ name, bytes, crc })))
+    : new Blob([built[0].bytes], { type: "application/pdf" });
+  const total = outputs.reduce((sum, { picks }) => sum + picks.length, 0);
+  offer(blob, many ? outputName(items[0].file.name, "split", "zip") : outputs[0].name);
+  $("evidence").hidden = $("download").hidden = false;
+  $("comparison").hidden = true;
+  $("result-images").textContent = "";
+  $("left-out").hidden = losses.length === 0;
+  say(() => {
+    $("result-title").textContent = many
+      ? t("result.files", { files: number(built.length) })
+      : t(total === 1 ? "result.pages.one" : "result.pages", { pages: number(total) });
+    $("result-body").textContent = t("result.ready", { size: size(blob.size) });
+    $("download").textContent = t(many ? "action.download.zip" : "action.download.pdf");
+    document.querySelector("#view-result .again").textContent = t("action.back");
+    $("check-structure").textContent = t("checks.moved");
+    $("check-pages").textContent = t("checks.order");
+    $("check-features").textContent = t(tool === "organize" ? (trimmed ? "checks.rest" : "checks.features") : "checks.announced");
+    $("check-visual").textContent = t("checks.sample", { count: number(sampled), total: number(total) });
+    $("left-out").textContent = losses.length ? t("loss.done", { list: listOf(losses) }) : "";
+  });
+  show("result", $("result-title"));
+}
+
+function offer(blob, name) {
+  current.url = URL.createObjectURL(blob);
+  $("download").href = current.url;
+  $("download").download = name;
+}
+
+async function startShrink(mine, allowSigned) {
+  const [{ file }] = mine.items;
   const strength = Number(document.querySelector("input[name=strength]:checked").value);
   const abort = (mine.abort = new AbortController());
   announce("");
@@ -168,12 +426,12 @@ async function start() {
   $("progress").value = 0;
   show("work", $("work-title"));
   try {
-    const result = await runJob({ type: "shrink", file: mine.file, strength, allowSigned }, {
+    const result = await runJob({ type: "shrink", file, strength, allowSigned }, {
       signal: abort.signal,
       onProgress: (next) => {
         const saved = next.imageBytesBefore - next.imageBytesAfter;
         if (saved > state.imageBytesBefore - state.imageBytesAfter) letDropFall();
-        setThickness(1 - saved / mine.file.size);
+        setThickness(1 - saved / file.size);
         state = next;
         $("progress").value = state.total ? state.done / state.total : 1;
         redraw();
@@ -187,21 +445,14 @@ async function start() {
     if (current !== mine || abort.signal.aborted) return;
     await showResult(blob, result, pages);
   } catch (error) {
-    if (current !== mine) return;
-    if (abort.signal.aborted) {
-      releaseResult();
-      showOptions();
-      announce(t("work.cancelled"));
-    } else {
-      fail(error);
-    }
+    stopped(mine, abort, error);
   }
 }
 
 /** The last gate before a download: draws sampled pages of both files and compares them. */
 async function check(mine, blob, { report, tally }, strength, signal) {
   try {
-    mine.before = await openPreview(mine.file);
+    mine.before = await openPreview(mine.items[0].file);
     mine.after = await openPreview(blob);
   } catch {
     throw new CheckError("error.preview");
@@ -226,6 +477,7 @@ function showLean() {
   $("evidence").hidden = $("download").hidden = true;
   $("result-images").textContent = "";
   say(() => {
+    document.querySelector("#view-result .again").textContent = t("action.again");
     $("result-title").textContent = t("result.lean");
     $("result-body").textContent = t("result.lean.body");
   });
@@ -233,12 +485,11 @@ function showLean() {
 }
 
 async function showResult(blob, { report, tally }, pages) {
-  const { file } = current;
-  current.url = URL.createObjectURL(blob);
+  const [{ file }] = current.items;
   setThickness(blob.size / file.size);
-  $("download").href = current.url;
-  $("download").download = `${file.name.replace(/\.pdf$/i, "")}-pdfang.pdf`;
-  $("evidence").hidden = $("download").hidden = false;
+  offer(blob, outputName(file.name, "pdfang"));
+  $("evidence").hidden = $("download").hidden = $("comparison").hidden = false;
+  $("left-out").hidden = true;
   $("compare-page").replaceChildren(...pages.map((page) => new Option(String(page), String(page))));
   if (tally.mostChangedPage) $("compare-page").value = String(tally.mostChangedPage);
   say(() => {
@@ -251,6 +502,11 @@ async function showResult(blob, { report, tally }, pages) {
     $("result-images").textContent = tally.images
       ? t("result.images", { changed: number(tally.imagesChanged), total: number(tally.images) })
       : "";
+    $("download").textContent = t("action.download");
+    document.querySelector("#view-result .again").textContent = t("action.again");
+    $("check-structure").textContent = t("checks.structure");
+    $("check-pages").textContent = t("checks.pages");
+    $("check-features").textContent = t("checks.features");
     $("check-visual").textContent = pages.length === report.pages
       ? t("checks.visual.all")
       : t("checks.visual", { pages: pages.map((page) => number(page)).join(", ") });
@@ -277,11 +533,44 @@ function moveSlider() {
   $("compare").style.setProperty("--cut", `${$("slider").value}%`);
 }
 
+/** Files dropped while merging join the list; anywhere else they replace what is open. */
 function pick(files) {
-  if (files.length > 0) open(files[0]);
+  if (files.length === 0) return;
+  if (current?.tool === "merge" && document.body.dataset.view === "options") add([...files]);
+  else open([...files]);
 }
 
-$("file").addEventListener("change", (event) => pick(event.target.files));
+const mergeList = new MergeList({ list: $("merge-list"), say: announce, onChange: describeOptions });
+const organizer = new Organizer({
+  grid: $("page-grid"),
+  buttons: {
+    turn: $("page-turn"), delete: $("page-delete"), earlier: $("page-earlier"),
+    later: $("page-later"), undo: $("page-undo"), redo: $("page-redo"),
+  },
+  say: announce,
+  onChange: describeOptions,
+});
+
+for (const id of ["file", "more"]) {
+  $(id).addEventListener("change", (event) => {
+    const files = [...event.target.files];
+    // Lets the same file be chosen again.
+    event.target.value = "";
+    pick(files);
+  });
+}
+for (const input of document.querySelectorAll("input[name=tool]")) {
+  input.addEventListener("change", () => {
+    $("add-problem").textContent = "";
+    chooseTool(input.value);
+    describeOptions();
+  });
+}
+for (const input of document.querySelectorAll("input[name=split]")) {
+  input.addEventListener("change", () => {
+    for (const detail of document.querySelectorAll("#tool-split .detail")) detail.hidden = detail.dataset.for !== input.value;
+  });
+}
 $("start").addEventListener("click", start);
 $("cancel").addEventListener("click", () => current?.abort?.abort());
 for (const button of document.querySelectorAll(".again")) {
@@ -298,6 +587,7 @@ async function switchLanguage(next, options) {
   for (const button of document.querySelectorAll("[data-language]")) {
     button.setAttribute("aria-pressed", String(button.dataset.language === next));
   }
+  relabel();
   redraw();
 }
 for (const button of document.querySelectorAll("[data-language]")) {

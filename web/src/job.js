@@ -5,11 +5,13 @@ const SILENCE_LIMIT_MS = 120_000;
 
 export class JobError extends Error {
   /** `reason` is "engine", "crash", "timeout" or "cancelled". */
-  constructor(reason, status = null) {
+  constructor(reason, status = null, source = undefined) {
     super(reason);
     this.name = "JobError";
     this.reason = reason;
     this.status = status;
+    /** Index of the file that caused it, when only one did. */
+    this.source = source;
   }
 }
 
@@ -32,7 +34,7 @@ export function runJob(request, { signal, onProgress = () => {} } = {}) {
       watch();
       if (data.type === "progress") onProgress(data.state);
       else if (data.type === "done") finish(resolve, data.result);
-      else finish(reject, data.status === null ? new JobError("crash") : new JobError("engine", data.status));
+      else finish(reject, data.status === null ? new JobError("crash") : new JobError("engine", data.status, data.source));
     };
     worker.onerror = (event) => {
       event.preventDefault();

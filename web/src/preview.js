@@ -46,11 +46,13 @@ export async function openPreview(blob) {
   return { pdf, destroy: () => task.destroy() };
 }
 
-export async function renderPage(pdf, number, dpi) {
+/** `turn` is added to the rotation the page already has. */
+export async function renderPage(pdf, number, dpi, turn = 0) {
   const page = await pdf.getPage(number);
-  const natural = page.getViewport({ scale: dpi / 72 });
+  const rotation = (page.rotate + turn) % 360;
+  const natural = page.getViewport({ scale: dpi / 72, rotation });
   const shrink = Math.min(1, Math.sqrt(MAX_PIXELS / (natural.width * natural.height)));
-  const viewport = page.getViewport({ scale: (dpi / 72) * shrink });
+  const viewport = page.getViewport({ scale: (dpi / 72) * shrink, rotation });
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.ceil(viewport.width));
   canvas.height = Math.max(1, Math.ceil(viewport.height));
@@ -142,17 +144,22 @@ async function textOf(pdf, number) {
  */
 export async function comparePages(before, after, numbers, strength, signal) {
   if (before.numPages !== after.numPages) return { ok: false, reason: "pages", pages: [] };
+  return comparePairs(numbers.map((number) => ({ before, from: number, after, number })), strength, signal);
+}
+
+/** Compares page `from` of `before`, turned by `turn` degrees, with page `number` of `after`. */
+export async function comparePairs(pairs, strength, signal) {
   if (!canReadPixels()) return { ok: false, reason: "unreadable", pages: [] };
   const limit = TOLERANCE[strength];
   const pages = [];
-  for (const number of numbers) {
+  for (const { before, from, turn = 0, after, number } of pairs) {
     signal?.throwIfAborted();
-    const [one, two] = await Promise.all([before.getPage(number), after.getPage(number)]);
-    if (one.rotate !== two.rotate || one.view.some((value, i) => value !== two.view[i])) {
+    const [one, two] = await Promise.all([before.getPage(from), after.getPage(number)]);
+    if ((one.rotate + turn) % 360 !== two.rotate || one.view.some((value, i) => value !== two.view[i])) {
       return { ok: false, reason: "size", pages };
     }
-    if ((await textOf(before, number)) !== (await textOf(after, number))) return { ok: false, reason: "text", pages };
-    const x = await renderPage(before, number, CHECK_DPI);
+    if ((await textOf(before, from)) !== (await textOf(after, number))) return { ok: false, reason: "text", pages };
+    const x = await renderPage(before, from, CHECK_DPI, turn);
     const y = await renderPage(after, number, CHECK_DPI);
     const difference = measureDifference(pixelsOf(x), pixelsOf(y), x.width, x.height);
     pages.push({ number, ...difference });

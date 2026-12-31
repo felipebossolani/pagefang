@@ -252,6 +252,7 @@ export async function makeFixtures() {
     ]), 3),
     good("odd-tokens", simple({ pages: [textPage(0)], extend: () => "/Odd#20Name#2F [(a\\)b\\\\c\\r\\n\\000\\377) <4> <> () -.5 +7 4. true false null 0 /A#23 // [] <<>>] /Missing 999 0 R /WrongGen 1 5 R" }).bytes, 1),
     good("junk-before-header", Buffer.concat([latin1("junk\n"), text.bytes]), 3),
+    good("empty-file-id", simple({ pages: [textPage(0)], trailer: "/ID [<> <00112233445566778899AABBCCDDEEFF>]" }).bytes, 1),
     bad("encrypted-owner", ownerLocked, Status.ENCRYPTED),
     bad("encrypted-user", userLocked, Status.ENCRYPTED),
     bad("empty", Buffer.alloc(0), Status.NOT_PDF),

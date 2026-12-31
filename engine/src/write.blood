@@ -24,8 +24,8 @@ priv enum Place {
 pub struct Trailer {
     pub root: u32,
     pub info: u32,
-    /// Permanent half of /ID; empty when there is none.
-    pub id: Vec<u8>,
+    /// Permanent half of /ID. It can be present and empty.
+    pub id: Option<Vec<u8>>,
 }
 
 pub struct Output {
@@ -278,15 +278,15 @@ pub fn write_object_streams(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, n
 
 /// The two-string /ID of the primary trailer. The parser keeps trailer dictionaries in
 /// its arena and loads the primary one first, so the first match is the current one.
-pub fn source_file_id(data: [u8], doc: pdf.Doc) -> Vec<u8> {
+pub fn source_file_id(data: [u8], doc: pdf.Doc) -> Option<Vec<u8>> {
     let entries = doc.arena.entries()
     for i in 0..entries.len() {
         if !key_is(data, doc, entries[i].key, "ID") { continue }
         if pdf.arena_get(doc.arena, entries[i].val) is .Array { start, len: 2u32 } {
-            if pdf.arena_get(doc.arena, doc.arena.items()[start.to_u64()]) is .Str(first) { return span_bytes(data, doc, first).to_vec() }
+            if pdf.arena_get(doc.arena, doc.arena.items()[start.to_u64()]) is .Str(first) { return .Some(span_bytes(data, doc, first).to_vec()) }
         }
     }
-    []
+    .None
 }
 
 /// Keeps the permanent half of /ID and derives a new changing half from the output bytes.
@@ -303,9 +303,9 @@ priv fn write_trailer_keys(mut o: Output, trailer: Trailer, size: u64) {
         o.buf.push_u64(trailer.info.to_u64())
         o.buf.push_str(" 0 R")
     }
-    if trailer.id.len() > 0 {
+    if trailer.id is .Some(first) {
         o.buf.push_str("/ID[")
-        write_string(mut o.buf, trailer.id.view_of())
+        write_string(mut o.buf, first.view_of())
         o.buf.push_str("<")
         o.buf.push_hex(sum, 16, .Upper)
         o.buf.push_hex(written, 16, .Upper)

@@ -1,6 +1,6 @@
 # PDF support
 
-State after stage 2 (Shrink). It grows with each tool.
+State after stage 3: Shrink, Merge, Split and Organize.
 
 ## Kept
 
@@ -19,6 +19,20 @@ JavaScript (never run), signature fields, signed revisions (`/ByteRange`) and PD
 - Objects that nothing refers to are dropped, including older revisions from incremental updates.
 - Linearization ("fast web view") is not kept.
 - Any rewrite invalidates an existing digital signature.
+
+## Merge, split and organize
+
+| | Shrink | Organize | Split | Merge |
+|---|---|---|---|---|
+| Page content, size, rotation, annotations | kept | kept | kept | kept |
+| Bookmarks, attachments, metadata, page labels | kept | kept | left out | left out |
+| Form fields | kept | kept, except on deleted pages | shown, not fillable | shown, not fillable |
+| Accessibility tags | kept | kept, unless a page is deleted | left out | left out |
+| Layers | kept | kept | kept | kept from one file; two are refused |
+| Output color profile | kept | kept | kept | left out |
+
+Everything left out is announced before the work starts. Links to pages that are not in the output stop
+working, and so do links that use names after a merge or a split.
 
 ## Images in Bite and Drain
 
@@ -54,6 +68,13 @@ means the same text, no new qpdf complaint, and pixels within the limit.
 | Nibble | 2,607 | identical | 9 |
 | Bite | 2,607 | 3 levels | 9 |
 | Drain | 2,607 | 4 levels | 9 |
+
+| Organize (pages reversed) | 2,607 | identical | 9 |
+| Split (last page) | 2,607 | identical, except 2 | 9 |
+| Merge (after a one-page file) | 2,607 | identical, except 40 | 9 |
+
+For the last three, every page was rendered. The exceptions are files with forms or an output color
+profile, which these tools announce that they leave out.
 
 The 9 refused files are always the same: 3 encrypted, 5 damaged, 1 not a PDF. No file crashed the engine.
 These are small conformance files, so they test safety, not compression.

@@ -330,7 +330,7 @@ priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, ke
         check_size(o.buf)?
     }
     for s in 0..parts.len() { write_part(mut o, shelf.files[s].view_of(), shelf.docs[s], parts[s], n, layout)? }
-    let id: Vec<u8> = if keep { source_file_id(shelf.files[0].view_of(), shelf.docs[0]) } else { [] }
+    let id: Option<Vec<u8>> = if keep { source_file_id(shelf.files[0].view_of(), shelf.docs[0]) } else { .None }
     finish_output(mut o, Trailer { root: CATALOG_NUM, info: parts[0].info, id }, layout)?
     o.buf.into_vec()
 }

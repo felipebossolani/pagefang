@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { guardPrivacy, pdf } from "./guard.mjs";
 import { Engine, Status, Strength } from "../../web/src/engine.js";
 import { draw, grainyScan, jpeg, jpegImage, makeFixtures, rawImage, simple, textPage } from "../lib/fixtures.mjs";
 import { qpdfCheck, raster, run, wasmPath, withTempDir, writeTemp } from "../lib/tools.mjs";
@@ -14,24 +15,7 @@ const withPhoto = simple({
 }).bytes;
 const fixtures = Object.fromEntries((await makeFixtures()).map(({ name, bytes }) => [name, bytes]));
 
-const pdf = (bytes, name = "report.pdf") => ({ name, mimeType: "application/pdf", buffer: Buffer.from(bytes) });
-
-test.beforeEach(async ({ page, baseURL }) => {
-  const problems = [];
-  page.on("pageerror", (error) => problems.push(error.message));
-  page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
-  page.on("request", (request) => {
-    const local = request.url().startsWith(baseURL) || /^(blob|data):/.test(request.url());
-    if (!local || request.postData()) problems.push(`request: ${request.url()}`);
-  });
-  page.problems = problems;
-  await page.goto("./");
-  await page.waitForSelector("html[data-ready]");
-});
-
-test.afterEach(async ({ page }) => {
-  expect(page.problems).toEqual([]);
-});
+guardPrivacy();
 
 for (const strength of ["Nibble", "Bite", "Drain"]) {
   test(`Should_OfferAVerifiedFile_When_StrengthIs${strength}`, async ({ page }) => {
