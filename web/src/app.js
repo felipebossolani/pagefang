@@ -17,6 +17,12 @@ const ENGINE_ERRORS = {
 
 // Everything about the open document. Replaced as a whole when another file is opened.
 let current = null;
+// Height of the page stack in pixels before anything is removed.
+const FULL_STACK = 44;
+const DROP_INTERVAL_MS = 140;
+// Horizontal position of each fang, as a share of the width of the name.
+const FANGS = [-0.15, 0.178];
+
 // Redraws the texts that depend on values, after a language change.
 let redraw = () => {};
 
@@ -30,12 +36,33 @@ class CheckError extends Error {
 
 function show(view, focus) {
   for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
+  document.body.dataset.view = view;
   focus?.focus();
 }
 
 function say(render) {
   redraw = render;
   render();
+}
+
+/** `share` is how much of the document is left, from 0 to 1. */
+function setThickness(share) {
+  document.body.style.setProperty("--thick", `${Math.max(4, Math.round(FULL_STACK * share))}px`);
+}
+
+let lastDrop = 0;
+let fang = 0;
+/** One drop per real saving, never more often than the eye can follow. */
+function letDropFall() {
+  const now = performance.now();
+  if (now - lastDrop < DROP_INTERVAL_MS || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  lastDrop = now;
+  const drop = document.createElement("span");
+  drop.className = "drop";
+  fang = 1 - fang;
+  drop.style.setProperty("--side", FANGS[fang]);
+  drop.addEventListener("animationend", () => drop.remove());
+  $("fall").append(drop);
 }
 
 function announce(text) {
@@ -57,6 +84,7 @@ function reset() {
   releaseResult();
   current = null;
   $("file").value = "";
+  document.body.style.removeProperty("--thick");
   say(() => {});
   announce("");
   show("empty");
@@ -101,6 +129,7 @@ async function open(file) {
 
 function showOptions() {
   const { file, report } = current;
+  setThickness(1);
   $("file-name").textContent = file.name;
   $("notice-pdfa").hidden = !(report.flags & Feature.PDFA);
   say(() => {
@@ -142,6 +171,9 @@ async function start() {
     const result = await runJob({ type: "shrink", file: mine.file, strength, allowSigned }, {
       signal: abort.signal,
       onProgress: (next) => {
+        const saved = next.imageBytesBefore - next.imageBytesAfter;
+        if (saved > state.imageBytesBefore - state.imageBytesAfter) letDropFall();
+        setThickness(1 - saved / mine.file.size);
         state = next;
         $("progress").value = state.total ? state.done / state.total : 1;
         redraw();
@@ -203,14 +235,18 @@ function showLean() {
 async function showResult(blob, { report, tally }, pages) {
   const { file } = current;
   current.url = URL.createObjectURL(blob);
+  setThickness(blob.size / file.size);
   $("download").href = current.url;
-  $("download").download = `${file.name.replace(/\.pdf$/i, "")}-vampdf.pdf`;
+  $("download").download = `${file.name.replace(/\.pdf$/i, "")}-pdfang.pdf`;
   $("evidence").hidden = $("download").hidden = false;
   $("compare-page").replaceChildren(...pages.map((page) => new Option(String(page), String(page))));
   if (tally.mostChangedPage) $("compare-page").value = String(tally.mostChangedPage);
   say(() => {
     const percent = number(1 - blob.size / file.size, { style: "percent", maximumFractionDigits: 0 });
-    $("result-title").textContent = `${size(file.size)} → ${size(blob.size)}`;
+    const now = document.createElement("span");
+    now.className = "now";
+    now.textContent = `→ ${size(blob.size)}`;
+    $("result-title").replaceChildren(`${size(file.size)} `, now);
     $("result-body").textContent = t("result.percent", { percent });
     $("result-images").textContent = tally.images
       ? t("result.images", { changed: number(tally.imagesChanged), total: number(tally.images) })
@@ -230,7 +266,7 @@ async function drawComparison() {
   const canvases = await Promise.all([mine.before, mine.after].map(({ pdf }) => renderPage(pdf, page, 96 * density)));
   if (current !== mine || Number($("compare-page").value) !== page) return;
   const sheet = document.createElement("div");
-  sheet.className = "sheet";
+  sheet.className = "pages";
   for (const canvas of canvases) canvas.style.width = `${canvas.width / density}px`;
   sheet.append(...canvases);
   $("compare").replaceChildren(sheet);
@@ -257,10 +293,16 @@ for (const button of document.querySelectorAll(".again")) {
 $("slider").addEventListener("input", moveSlider);
 $("compare-page").addEventListener("change", drawComparison);
 for (const button of document.querySelectorAll(".other-file")) button.addEventListener("click", reset);
-$("language").addEventListener("change", async (event) => {
-  await useLanguage(event.target.value, { remember: true });
+async function switchLanguage(next, options) {
+  await useLanguage(next, options);
+  for (const button of document.querySelectorAll("[data-language]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.language === next));
+  }
   redraw();
-});
+}
+for (const button of document.querySelectorAll("[data-language]")) {
+  button.addEventListener("click", () => switchLanguage(button.dataset.language, { remember: true }));
+}
 addEventListener("dragover", (event) => {
   event.preventDefault();
   document.body.classList.add("dragging");
@@ -274,8 +316,6 @@ addEventListener("drop", (event) => {
   if (!$("signed").open) pick(event.dataTransfer.files);
 });
 
-const language = preferredLanguage();
-$("language").value = language;
-await useLanguage(language);
+await switchLanguage(preferredLanguage());
 document.querySelector(`input[name=strength][value="${Strength.BITE}"]`).checked = true;
 document.documentElement.dataset.ready = "true";

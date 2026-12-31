@@ -1,4 +1,4 @@
-namespace vampdf
+namespace pdfang
 
 /// Classic PDF from object bodies; object 1 is the catalog.
 priv fn build_pdf(bodies: [str]) -> Vec<u8> {

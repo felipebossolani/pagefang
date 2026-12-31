@@ -1,5 +1,5 @@
 /// Finds document-level features the user must know about before any change.
-namespace vampdf
+namespace pdfang
 
 pub const HAS_FORMS: u32 = 1
 pub const HAS_OUTLINES: u32 = 2

@@ -44,7 +44,7 @@ for (const strength of ["Nibble", "Bite", "Drain"]) {
     const waiting = page.waitForEvent("download");
     await page.locator("#download").click();
     const download = await waiting;
-    expect(download.suggestedFilename()).toBe("report-vampdf.pdf");
+    expect(download.suggestedFilename()).toBe("report-pdfang.pdf");
     const bytes = await readFile(await download.path());
     expect(bytes.length).toBeLessThan(withPhoto.length);
     await withTempDir(async (dir) => expect(await qpdfCheck(await writeTemp(dir, "x.pdf", bytes))).toBe(""));
@@ -76,7 +76,7 @@ test("Should_ShowFileNameAsText_When_ItContainsHtml", async ({ page }) => {
 test("Should_KeepTheDocument_When_LanguageChanges", async ({ page }) => {
   await page.setInputFiles("#file", pdf(withPhoto));
   await expect(page.locator("#file-info")).toContainText("4 pages");
-  await page.locator("#language").selectOption("pt-BR");
+  await page.getByRole("button", { name: "Português" }).click();
   await expect(page.locator("#file-info")).toContainText("4 páginas");
   await expect(page.locator("#start")).toHaveText("Diminuir");
 });
@@ -90,7 +90,7 @@ test("Should_KeepTheDocument_When_WorkIsCancelled", async ({ page }) => {
   }));
   await page.setInputFiles("#file", pdf(simple({ pages }).bytes));
   await page.getByRole("button", { name: "Shrink" }).click();
-  await expect(page.locator("#work-saved")).toContainText("removed");
+  await expect(page.locator("#work-saved")).toContainText("drained");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.locator("#view-options")).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Cancelled");
@@ -98,10 +98,10 @@ test("Should_KeepTheDocument_When_WorkIsCancelled", async ({ page }) => {
 });
 
 test("Should_StayUsable_When_TheEngineCrashes", async ({ page, context }) => {
-  await context.route("**/vampdf.wasm", (route) => route.fulfill({ contentType: "application/wasm", body: "broken" }));
+  await context.route("**/pdfang.wasm", (route) => route.fulfill({ contentType: "application/wasm", body: "broken" }));
   await page.setInputFiles("#file", pdf(withPhoto));
   await expect(page.getByRole("alert")).toContainText("stopped unexpectedly");
-  await context.unroute("**/vampdf.wasm");
+  await context.unroute("**/pdfang.wasm");
   await page.getByRole("button", { name: "Choose another file" }).click();
   await page.setInputFiles("#file", pdf(withPhoto));
   await expect(page.locator("#file-info")).toContainText("4 pages");
@@ -185,3 +185,28 @@ test("Should_RefuseTheFile_When_APageWasDamaged", async ({ page }) => {
     }
   }
 });
+
+for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-BR", "Escolher PDF"], ["es/", "es", "Elegir PDF"]]) {
+  test(`Should_ServeACompletePage_When_LanguageIs_${lang}`, async ({ page, request, baseURL }) => {
+    const site = "https://felipebossolani.github.io/pdfang/";
+    const html = await (await request.get(folder || "./")).text();
+    expect(html).toContain(`>${text}</label>`);
+    expect(html).not.toMatch(/\{\{|vampdf/i);
+    await page.goto(folder || "./");
+    await page.waitForSelector("html[data-ready]");
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", site + folder);
+    await expect(page.locator("link[hreflang]")).toHaveCount(4);
+    const linked = await page.locator("link[rel=icon], link[rel=apple-touch-icon], link[rel=manifest]").evaluateAll((all) => all.map((link) => link.href));
+    const card = await page.locator('meta[property="og:image"]').getAttribute("content");
+    expect(linked).toHaveLength(4);
+    for (const url of [...linked, card.replace(site, baseURL)]) expect((await request.get(url)).ok(), url).toBe(true);
+    await expect(page.locator("#about")).toContainText("MIT");
+    for (const href of ["https://x.com/felipebossolani", "https://github.com/felipebossolani", "https://github.com/felipebossolani/pdfang"]) {
+      await expect(page.locator(`a[href="${href}"]`).first()).toHaveAttribute("rel", "noopener");
+    }
+    await page.setViewportSize({ width: 360, height: 740 });
+    // Polled because the name takes a moment to reach its new size.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+}

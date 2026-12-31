@@ -1,7 +1,7 @@
 /// Baseline JPEG encoder: one gray component, or YCbCr with 4:2:0 chroma.
 /// Huffman tables are built for each image, which saves several percent over the
 /// standard ones. Reference: ITU-T T.81, sections A, F and K.2.
-namespace vampdf
+namespace pdfang
 
 priv const SYMBOLS: u64 = 257
 /// Scale factors of the AAN transform, folded into the quantizer.

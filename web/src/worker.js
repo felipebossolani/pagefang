@@ -7,7 +7,7 @@ const PROGRESS_INTERVAL_MS = 50;
 self.onmessage = async ({ data: { type, file, strength, allowSigned } }) => {
   try {
     const [module, buffer] = await Promise.all([
-      WebAssembly.compileStreaming(fetch(new URL("../vampdf.wasm", import.meta.url))),
+      WebAssembly.compileStreaming(fetch(new URL("../pdfang.wasm", import.meta.url))),
       file.arrayBuffer(),
     ]);
     const engine = await Engine.load(module);

@@ -31,3 +31,8 @@ Copyright Mozilla Foundation and contributors. Apache License 2.0.
 <https://github.com/mozilla/pdf.js>. Served unmodified, for previews and the visual check only.
 The full license text ships in `vendor/pdfjs/LICENSE`. The image decoders it bundles (OpenJPEG, JBIG2
 and QCMS) ship with their own license files in `vendor/pdfjs/wasm/`.
+
+## Archivo 6.0.2 (Fontsource)
+
+Copyright 2020 The Archivo Project Authors. SIL Open Font License 1.1.
+<https://github.com/Omnibus-Type/Archivo>. The license text ships in `fonts/LICENSE`.

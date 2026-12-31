@@ -1,0 +1,47 @@
+# PDFang
+
+[English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
+
+Diminua PDFs no navegador, sem enviar o arquivo. O motor é escrito em [Blood](https://github.com/anomalyco/blood) e roda como WebAssembly.
+
+![O nome PDFang, com duas presas mordendo uma folha de papel](web/cards/pt-BR.png)
+
+**Situação:** diminuir já funciona. Juntar, dividir e organizar vêm a seguir, e o site público ainda não está no ar.
+
+## O que ele faz
+
+- **Mordiscada** não muda nenhum pixel. **Mordida** leva as imagens a cerca de 150 dpi. **Até a última gota** vai a cerca de 100 dpi, e as fotos ficam menos nítidas.
+- Texto, vetores e fontes nunca viram imagem. Formulários, marcadores, links, anexos e tags continuam no arquivo.
+- Antes de oferecer o download, ele relê o arquivo novo, compara com o original e desenha algumas páginas dos dois. Se algo não bater, não há download.
+- Arquivos assinados exigem sua confirmação. Protegidos e danificados são recusados, com o motivo.
+- Sem envio, conta, cookies, anúncios ou analytics. Em inglês, português e espanhol.
+
+## Como rodar
+
+Você precisa de Node.js 22 ou mais novo, clang 16 ou mais novo, wasm-ld e **Blood 0.0.28** (versão fixa).
+
+| Comando | O que faz |
+|---|---|
+| `npm ci` | Instala as ferramentas de desenvolvimento |
+| `npm run build:engine` | Compila o motor para WebAssembly |
+| `npm run build:web` | Monta o site em `dist/` |
+| `npm run serve` | Serve em http://localhost:4173 |
+| `npm test` | Testa o motor com qpdf e Poppler |
+| `npm run test:browser` | Testa a página em navegadores reais |
+
+## Números
+
+- Motor: 280 KB com gzip, sem imports de WASM.
+- Dos 2.616 arquivos do corpus veraPDF, 2.607 passaram em todas as forças e 9 foram recusados com motivo (protegidos, danificados ou que não são PDF).
+
+Mais em [suporte a PDF](docs/pdf-support.md) e [decisões](docs/decisions.md), em inglês.
+
+## Créditos
+
+Criado por Felipe Bossolani: [X](https://x.com/felipebossolani), [GitHub](https://github.com/felipebossolani).
+
+Prévias do [PDF.js](https://github.com/mozilla/pdf.js). Fonte [Archivo](https://github.com/Omnibus-Type/Archivo). Projeto independente, sem vínculo com Blood, Adobe, Stirling PDF ou BentoPDF.
+
+## Licença
+
+[MIT](LICENSE), copyright 2026 Felipe Bossolani. As licenças de terceiros estão em [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

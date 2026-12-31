@@ -1,0 +1,47 @@
+# PDFang
+
+[English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
+
+Make PDFs smaller in your browser, without uploading them. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as WebAssembly.
+
+![The name PDFang, with two fangs biting a sheet of paper](web/cards/en.png)
+
+**Status:** Shrink works. Merge, split and organize are next, and the public site is not live yet.
+
+## What it does
+
+- **Nibble** changes no pixel. **Bite** brings images to about 150 dpi. **Drain** goes to about 100 dpi, and photos look softer.
+- Text, vectors and fonts are never turned into images. Forms, bookmarks, links, attachments and tags are kept.
+- Before offering a download, it reads the new file back, compares it with the original, and draws sampled pages of both. If something does not match, there is no download.
+- Signed files need your explicit confirmation. Protected and damaged files are refused with a reason.
+- No uploads, accounts, cookies, ads or analytics. English, Portuguese and Spanish.
+
+## Run it
+
+You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.28** (pinned).
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs the development tools |
+| `npm run build:engine` | Compiles the engine to WebAssembly |
+| `npm run build:web` | Assembles the site in `dist/` |
+| `npm run serve` | Serves it at http://localhost:4173 |
+| `npm test` | Tests the engine with qpdf and Poppler |
+| `npm run test:browser` | Tests the page in real browsers |
+
+## Numbers
+
+- Engine: 280 KB gzipped, no WASM imports.
+- Out of 2,616 files in the veraPDF corpus, 2,607 passed at every strength and 9 were refused with a reason (encrypted, damaged or not a PDF).
+
+More in [PDF support](docs/pdf-support.md) and [decisions](docs/decisions.md).
+
+## Credits
+
+Created by Felipe Bossolani: [X](https://x.com/felipebossolani), [GitHub](https://github.com/felipebossolani).
+
+Previews by [PDF.js](https://github.com/mozilla/pdf.js). Type set in [Archivo](https://github.com/Omnibus-Type/Archivo). Independent project, not affiliated with Blood, Adobe, Stirling PDF or BentoPDF.
+
+## License
+
+[MIT](LICENSE), copyright 2026 Felipe Bossolani. Third-party notices are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

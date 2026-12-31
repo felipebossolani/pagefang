@@ -9,7 +9,7 @@ const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist
 const port = Number(process.argv[2] ?? 4173);
 const types = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
-  ".json": "application/json", ".wasm": "application/wasm",
+  ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".json": "application/json", ".wasm": "application/wasm",
 };
 
 createServer(async (request, response) => {

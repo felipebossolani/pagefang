@@ -1,107 +1,216 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}" data-page-language="{{page}}">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <title>VamPDF</title>
-    <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css">
-    <script type="module" src="src/app.js"></script>
+    <meta name="theme-color" content="#cdc4b6" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0c090a" media="(prefers-color-scheme: dark)">
+    <meta name="author" content="Felipe Bossolani">
+    <title>{{meta.title}}</title>
+    <meta name="description" content="{{meta.description}}">
+    <link rel="canonical" href="{{url}}">
+    <link rel="alternate" hreflang="en" href="{{site}}">
+    <link rel="alternate" hreflang="pt-BR" href="{{site}}pt-br/">
+    <link rel="alternate" hreflang="es" href="{{site}}es/">
+    <link rel="alternate" hreflang="x-default" href="{{site}}">
+    <link rel="icon" href="{{root}}icons/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="{{root}}icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{{root}}icons/apple-touch-icon.png">
+    <link rel="manifest" href="{{root}}manifest.webmanifest">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="PDFang">
+    <meta property="og:title" content="{{meta.title}}">
+    <meta property="og:description" content="{{meta.description}}">
+    <meta property="og:url" content="{{url}}">
+    <meta property="og:locale" content="{{locale}}">
+    <meta property="og:image" content="{{site}}cards/{{lang}}.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{meta.card}}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="@felipebossolani">
+    <meta name="twitter:creator" content="@felipebossolani">
+    <meta name="twitter:title" content="{{meta.title}}">
+    <meta name="twitter:description" content="{{meta.description}}">
+    <meta name="twitter:image" content="{{site}}cards/{{lang}}.png">
+    <meta name="twitter:image:alt" content="{{meta.card}}">
+    <link rel="preload" href="{{root}}fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{root}}styles.css">
+    <link rel="modulepreload" href="{{root}}src/engine.js">
+    <link rel="modulepreload" href="{{root}}src/i18n.js">
+    <link rel="modulepreload" href="{{root}}src/job.js">
+    <link rel="modulepreload" href="{{root}}src/preview.js">
+    <script type="module" src="{{root}}src/app.js"></script>
   </head>
-  <body>
-    <header>
-      <p class="brand">VamPDF</p>
-      <label class="language"><span class="hidden-label" data-i18n="language"></span>
-        <select id="language">
-          <option value="en">English</option>
-          <option value="pt-BR">Português</option>
-          <option value="es">Español</option>
-        </select>
-      </label>
+  <body data-view="empty">
+    <svg width="0" height="0" class="defs" aria-hidden="true">
+      <symbol id="icon-x" viewBox="0 0 24 24"><path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.65l-5.22-6.82-5.96 6.82H1.68l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z"/></symbol>
+      <symbol id="icon-github" viewBox="0 0 24 24"><path d="M12 1.5a10.5 10.5 0 0 0-3.32 20.46c.53.1.72-.23.72-.5v-1.95c-2.92.63-3.54-1.24-3.54-1.24-.48-1.21-1.17-1.54-1.17-1.54-.95-.65.08-.64.08-.64 1.05.08 1.61 1.09 1.61 1.09.94 1.6 2.46 1.14 3.06.87.1-.68.37-1.14.67-1.4-2.33-.27-4.78-1.17-4.78-5.19 0-1.15.41-2.08 1.08-2.82-.1-.26-.47-1.33.1-2.78 0 0 .89-.28 2.9 1.08a10 10 0 0 1 5.27 0c2-1.36 2.89-1.08 2.89-1.08.57 1.45.21 2.52.1 2.78.68.74 1.08 1.67 1.08 2.82 0 4.03-2.45 4.92-4.79 5.18.38.32.71.96.71 1.94v2.88c0 .28.19.61.72.5A10.5 10.5 0 0 0 12 1.5z"/></symbol>
+    </svg>
+
+    <header class="bar">
+      <a class="quiet" href="https://github.com/felipebossolani/pdfang" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#icon-github"/></svg><span data-i18n="nav.source"></span></a>
+      <div class="languages" role="group" data-i18n-label="language">
+        <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
+        <button type="button" data-language="pt-BR" lang="pt-BR" aria-label="Português">PT</button>
+        <button type="button" data-language="es" lang="es" aria-label="Español">ES</button>
+      </div>
+      <a class="quiet" href="#about" data-i18n="nav.about"></a>
     </header>
+
     <main>
-      <h1 data-i18n="tagline"></h1>
-      <p class="privacy" data-i18n="privacy"></p>
-      <p id="status" class="hidden-label" role="status"></p>
+      <!-- The name is the jaw: the stems of F and N run down into two fangs. -->
+      <svg class="jaw" viewBox="0 0 397 170" role="img" aria-label="PDFang">
+        <defs>
+          <clipPath id="bite"><path d="M0 0H397V141H284A15 5 0 0 1 254 141H154A15 5 0 0 1 124 141H0Z"/></clipPath>
+        </defs>
+        <g class="holes"><ellipse cx="139" cy="141" rx="15" ry="5"/><ellipse cx="269" cy="141" rx="15" ry="5"/></g>
+        <g class="letters" fill-rule="evenodd">
+          <path d="M0 0H38Q56 0 56 18V46Q56 64 38 64H22V100H0ZM22 18V46H31Q34 46 34 43V21Q34 18 31 18Z"/>
+          <path transform="translate(63)" d="M0 0H40Q60 0 60 20V80Q60 100 40 100H0ZM22 18V82H33Q38 82 38 77V23Q38 18 33 18Z"/>
+          <path transform="translate(130)" d="M0 0H50V19H22V41H45V60H22V100C22 125 17 148 9 166C3 148 0 125 0 100Z"/>
+          <path transform="translate(187)" d="M17 0H45L62 100H40L37.5 81H24.5L22 100H0ZM27 63H35L31 31Z"/>
+          <path transform="translate(256)" d="M0 0H22L41 52V0H62V100H41L22 48V100C22 125 19 148 13 166C5 148 0 125 0 100Z"/>
+          <path transform="translate(325)" d="M20 0H52Q72 0 72 20V34H50V23Q50 18 45 18H27Q22 18 22 23V77Q22 82 27 82H45Q50 82 50 77V62H38V45H72V80Q72 100 52 100H20Q0 100 0 80V20Q0 0 20 0Z"/>
+        </g>
+      </svg>
 
-      <section id="view-empty" class="card drop">
-        <p class="drop-title" data-i18n="drop.title"></p>
-        <input id="file" type="file" accept="application/pdf,.pdf" class="hidden-label">
-        <label for="file" class="button primary" data-i18n="drop.button"></label>
-      </section>
+      <div class="sheet">
+        <p id="status" class="hidden-label" role="status"></p>
 
-      <section id="view-options" class="card" hidden>
-        <h2 id="file-name" class="file-name" tabindex="-1"></h2>
-        <p id="file-info"></p>
-        <p id="notice-pdfa" class="notice" data-i18n="notice.pdfa" hidden></p>
-        <fieldset>
-          <legend data-i18n="strength.title"></legend>
-          <label class="choice"><input type="radio" name="strength" value="0">
-            <span><strong data-i18n="strength.nibble"></strong><small data-i18n="strength.nibble.help"></small></span></label>
-          <label class="choice"><input type="radio" name="strength" value="1" checked>
-            <span><strong data-i18n="strength.bite"></strong><small data-i18n="strength.bite.help"></small></span></label>
-          <label class="choice"><input type="radio" name="strength" value="2">
-            <span><strong data-i18n="strength.drain"></strong><small data-i18n="strength.drain.help"></small></span></label>
-        </fieldset>
-        <div class="actions">
-          <button id="start" class="button primary" data-i18n="action.shrink"></button>
-          <button class="button other-file" data-i18n="file.other"></button>
-        </div>
-      </section>
+        <section id="view-empty" class="center">
+          <h1 data-i18n="tagline"></h1>
+          <p class="lead" data-i18n="privacy"></p>
+          <input id="file" type="file" accept="application/pdf,.pdf" class="hidden-label">
+          <label for="file" class="button primary large" data-i18n="drop.button"></label>
+          <p class="soft drop-hint" data-i18n="drop.title"></p>
+        </section>
 
-      <section id="view-work" class="card" hidden>
-        <h2 id="work-title" tabindex="-1"></h2>
-        <progress id="progress" max="1" value="0" aria-labelledby="work-title"></progress>
-        <p id="work-saved" class="drained"></p>
-        <div class="actions"><button id="cancel" class="button" data-i18n="action.cancel"></button></div>
-      </section>
+        <section id="view-options" hidden>
+          <h2 id="file-name" class="file-name" tabindex="-1"></h2>
+          <p id="file-info" class="soft"></p>
+          <p id="notice-pdfa" class="notice" data-i18n="notice.pdfa" hidden></p>
+          <fieldset>
+            <legend data-i18n="strength.title"></legend>
+            <label class="choice"><input type="radio" name="strength" value="0">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4H15Q14 12 9.500 14Q5 12 4 4ZM25 4H36Q35 12 30.500 14Q26 12 25 4Z"/></svg>
+              <span><strong data-i18n="strength.nibble"></strong><small data-i18n="strength.nibble.help"></small></span></label>
+            <label class="choice"><input type="radio" name="strength" value="1" checked>
+              <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4H15Q14 18 9.500 25Q5 18 4 4ZM25 4H36Q35 18 30.500 25Q26 18 25 4Z"/></svg>
+              <span><strong data-i18n="strength.bite"></strong><small data-i18n="strength.bite.help"></small></span></label>
+            <label class="choice"><input type="radio" name="strength" value="2">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4H15Q14 25 9.500 37Q5 25 4 4ZM25 4H36Q35 25 30.500 37Q26 25 25 4Z"/></svg>
+              <span><strong data-i18n="strength.drain"></strong><small data-i18n="strength.drain.help"></small></span></label>
+          </fieldset>
+          <div class="actions">
+            <button id="start" class="button primary large" data-i18n="action.shrink"></button>
+            <button class="button large other-file" data-i18n="file.other"></button>
+          </div>
+        </section>
 
-      <section id="view-result" class="card" hidden>
-        <h2 id="result-title" class="numbers" tabindex="-1"></h2>
-        <p id="result-body"></p>
-        <p id="result-images"></p>
-        <div class="actions">
-          <a id="download" class="button primary" data-i18n="action.download"></a>
-          <button class="button again" data-i18n="action.again"></button>
-          <button class="button other-file" data-i18n="file.other"></button>
-        </div>
-        <div id="evidence">
-          <h3 data-i18n="checks.title"></h3>
-          <ul>
-            <li data-i18n="checks.structure"></li>
-            <li data-i18n="checks.pages"></li>
-            <li data-i18n="checks.features"></li>
-            <li id="check-visual"></li>
-          </ul>
-          <h3 data-i18n="compare.title"></h3>
-          <label><span data-i18n="compare.page"></span> <select id="compare-page"></select></label>
-          <div class="ends"><span data-i18n="compare.before"></span><span data-i18n="compare.after"></span></div>
-          <input id="slider" type="range" min="0" max="100" value="50" aria-labelledby="slider-label">
-          <span id="slider-label" class="hidden-label" data-i18n="compare.slider"></span>
-          <div id="compare" class="compare" tabindex="0" role="group" aria-labelledby="slider-label"></div>
-        </div>
-      </section>
+        <section id="view-work" hidden>
+          <div id="fall" class="fall" aria-hidden="true"></div>
+          <progress id="progress" max="1" value="0" aria-labelledby="work-title"></progress>
+          <p id="work-saved" class="drained"></p>
+          <h2 id="work-title" tabindex="-1"></h2>
+          <div class="actions"><button id="cancel" class="button" data-i18n="action.cancel"></button></div>
+        </section>
 
-      <section id="view-error" class="card" role="alert" hidden>
-        <h2 id="error-title" data-i18n="error.title" tabindex="-1"></h2>
-        <p id="error-body"></p>
-        <p data-i18n="error.safe"></p>
-        <div class="actions">
-          <button id="error-again" class="button primary again" data-i18n="action.again"></button>
-          <button class="button other-file" data-i18n="file.other"></button>
-        </div>
-      </section>
+        <section id="view-result" hidden>
+          <h2 id="result-title" class="numbers" tabindex="-1"></h2>
+          <p id="result-body" class="result-body"></p>
+          <p id="result-images" class="soft"></p>
+          <div class="actions">
+            <a id="download" class="button primary large" data-i18n="action.download"></a>
+            <button class="button large again" data-i18n="action.again"></button>
+            <button class="button large other-file" data-i18n="file.other"></button>
+          </div>
+          <div id="evidence">
+            <h3 data-i18n="compare.title"></h3>
+            <div class="compare-controls">
+              <label><span data-i18n="compare.page"></span> <select id="compare-page"></select></label>
+              <span class="ends"><span data-i18n="compare.before"></span>
+                <input id="slider" type="range" min="0" max="100" value="50" aria-labelledby="slider-label">
+                <span data-i18n="compare.after"></span></span>
+              <span id="slider-label" class="hidden-label" data-i18n="compare.slider"></span>
+            </div>
+            <div id="compare" class="compare" tabindex="0" role="group" aria-labelledby="slider-label"></div>
+            <h3 data-i18n="checks.title"></h3>
+            <ul class="checks">
+              <li data-i18n="checks.structure"></li>
+              <li data-i18n="checks.pages"></li>
+              <li data-i18n="checks.features"></li>
+              <li id="check-visual"></li>
+            </ul>
+          </div>
+        </section>
 
-      <dialog id="signed" aria-labelledby="signed-title">
-        <h2 id="signed-title" data-i18n="signed.title"></h2>
-        <p data-i18n="signed.body"></p>
-        <form method="dialog" class="actions">
-          <button class="button primary" value="keep" autofocus data-i18n="signed.keep"></button>
-          <button class="button" value="continue" data-i18n="signed.continue"></button>
-        </form>
-      </dialog>
+        <section id="view-error" role="alert" hidden>
+          <h2 id="error-title" data-i18n="error.title" tabindex="-1"></h2>
+          <p id="error-body" class="lead"></p>
+          <p class="soft" data-i18n="error.safe"></p>
+          <div class="actions">
+            <button id="error-again" class="button primary large again" data-i18n="action.again"></button>
+            <button class="button large other-file" data-i18n="file.other"></button>
+          </div>
+        </section>
+      </div>
+      <div class="stack" aria-hidden="true"></div>
     </main>
+
+    <section class="story" aria-labelledby="proof-title">
+      <h2 id="proof-title" data-i18n="proof.title"></h2>
+      <div>
+        <p data-i18n="proof.why"></p>
+        <p data-i18n="proof.network"></p>
+        <p data-i18n="proof.source"></p>
+      </div>
+    </section>
+
+    <section id="about" class="story" aria-labelledby="about-title">
+      <h2 id="about-title" data-i18n="about.title"></h2>
+      <div>
+        <p data-i18n="about.what"></p>
+        <p data-i18n="about.engine"></p>
+        <p data-i18n="about.next"></p>
+        <p data-i18n="about.open"></p>
+        <ul class="links">
+          <li><a href="https://github.com/felipebossolani/pdfang" target="_blank" rel="noopener" data-i18n="about.repository"></a></li>
+          <li><a href="https://github.com/felipebossolani/pdfang/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="about.license"></a></li>
+          <li><a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener" data-i18n="about.blood"></a></li>
+          <li><a href="https://github.com/mozilla/pdf.js" target="_blank" rel="noopener" data-i18n="about.pdfjs"></a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="story author" aria-labelledby="author-title">
+      <h2 id="author-title">Felipe Bossolani</h2>
+      <div>
+        <p data-i18n="author.bio"></p>
+        <p data-i18n="author.why"></p>
+        <ul class="links">
+          <li><a href="https://x.com/felipebossolani" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg><span data-i18n="credits.x"></span></a></li>
+          <li><a href="https://github.com/felipebossolani" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#icon-github"/></svg><span data-i18n="credits.github"></span></a></li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      <p><span data-i18n="credits.by"></span>
+        <a href="https://x.com/felipebossolani" target="_blank" rel="noopener" data-i18n-label="credits.x"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></a>
+        <a href="https://github.com/felipebossolani" target="_blank" rel="noopener" data-i18n-label="credits.github"><svg class="icon" aria-hidden="true"><use href="#icon-github"/></svg></a></p>
+      <p class="legal" data-i18n="about.legal"></p>
+    </footer>
+
+    <dialog id="signed" aria-labelledby="signed-title">
+      <h2 id="signed-title" data-i18n="signed.title"></h2>
+      <p data-i18n="signed.body"></p>
+      <form method="dialog" class="actions">
+        <button class="button primary" value="keep" autofocus data-i18n="signed.keep"></button>
+        <button class="button" value="continue" data-i18n="signed.continue"></button>
+      </form>
+    </dialog>
   </body>
 </html>

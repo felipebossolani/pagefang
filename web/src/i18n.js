@@ -1,5 +1,5 @@
 const LANGUAGES = ["en", "pt-BR", "es"];
-const STORAGE_KEY = "vampdf-lang";
+const STORAGE_KEY = "pdfang-lang";
 
 let language = "en";
 let messages = {};
@@ -18,9 +18,9 @@ function saved() {
   }
 }
 
-/** `?lang=`, then the saved choice, then the browser, then English. */
+/** `?lang=`, then a localized page, then the saved choice, then the browser, then English. */
 export function preferredLanguage() {
-  const wanted = [new URLSearchParams(location.search).get("lang"), saved(), ...navigator.languages];
+  const wanted = [new URLSearchParams(location.search).get("lang"), document.documentElement.dataset.pageLanguage, saved(), ...navigator.languages];
   return wanted.filter(Boolean).map(match).find(Boolean) ?? "en";
 }
 
@@ -37,6 +37,7 @@ export async function useLanguage(next, { remember = false } = {}) {
     }
   }
   for (const element of document.querySelectorAll("[data-i18n]")) element.textContent = t(element.dataset.i18n);
+  for (const element of document.querySelectorAll("[data-i18n-label]")) element.setAttribute("aria-label", t(element.dataset.i18nLabel));
 }
 
 export function t(key, values = {}) {

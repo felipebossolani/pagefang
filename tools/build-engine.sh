@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds build/vampdf.wasm. Needs Blood 0.0.28, clang 16+ and wasm-ld.
+# Builds build/pdfang.wasm. Needs Blood 0.0.28, clang 16+ and wasm-ld.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,6 +15,6 @@ fi
 
 mkdir -p "$root/build"
 cd "$root/engine"
-blood build vampdf --target wasm32-unknown-unknown --emit cdylib --release -o "$root/build/vampdf.wasm"
+blood build pdfang --target wasm32-unknown-unknown --emit cdylib --release -o "$root/build/pdfang.wasm"
 printf 'raw %s bytes, gzip %s bytes\n' \
-  "$(stat -c %s "$root/build/vampdf.wasm")" "$(gzip -9 -c "$root/build/vampdf.wasm" | wc -c)"
+  "$(stat -c %s "$root/build/pdfang.wasm")" "$(gzip -9 -c "$root/build/pdfang.wasm" | wc -c)"

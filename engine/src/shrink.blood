@@ -1,6 +1,6 @@
 /// Makes a document smaller. Each step handles one stream, so the host can show
 /// real progress and stop between steps.
-namespace vampdf
+namespace pdfang
 
 priv const MAX_IMAGE_PIXELS: u64 = 67_108_864
 /// A new image must be at least 5% smaller than the stored one.

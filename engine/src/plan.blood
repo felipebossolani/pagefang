@@ -1,5 +1,5 @@
 /// What the writer should change. Everything not listed here is copied as it is.
-namespace vampdf
+namespace pdfang
 
 pub enum Edit {
     Keep,

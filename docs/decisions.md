@@ -85,3 +85,15 @@ seconds without progress. WASM memory never shrinks, so this is also how it is g
 ## 13. Test browsers live in `.toolchain/browsers`
 
 Installing Playwright browsers can remove older ones from the shared cache, which other projects use.
+
+## 14. The name is the interface
+
+The stems of F and N in the wordmark run down into two fangs that bite the sheet holding the tool. The
+sheet stays paper in both themes. Blood red marks the main action, the bite and the drained megabytes.
+Drops fall only when an image really got smaller, and the page stack thins by the same share.
+
+## 15. One static page per language
+
+`tools/build-web.mjs` fills `web/index.html` with each translation and writes `/`, `/pt-br/` and `/es/`.
+The text is there before any script runs. Icons and share cards are drawn by `tools/build-images.mjs`
+and committed, so the build does not need a browser.

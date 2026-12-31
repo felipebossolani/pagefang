@@ -1,21 +1,21 @@
-/// VamPDF engine: rewrites PDF files without losing anything. No host access.
+/// PDFang engine: rewrites PDF files without losing anything. No host access.
 Package {
-    name: "vampdf",
+    name: "pdfang",
     toolchain: "0.0.28",
     caps: [],
     ffi: Ffi {
         symbols: [
-            "vampdf_new",
-            "vampdf_push",
-            "vampdf_open",
-            "vampdf_round_trip",
-            "vampdf_shrink_start",
-            "vampdf_shrink_step",
-            "vampdf_shrink_finish",
-            "vampdf_output_len",
-            "vampdf_pull",
-            "vampdf_report",
-            "vampdf_drop",
+            "pdfang_new",
+            "pdfang_push",
+            "pdfang_open",
+            "pdfang_round_trip",
+            "pdfang_shrink_start",
+            "pdfang_shrink_step",
+            "pdfang_shrink_finish",
+            "pdfang_output_len",
+            "pdfang_pull",
+            "pdfang_report",
+            "pdfang_drop",
         ],
     },
     deps: [
