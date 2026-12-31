@@ -81,5 +81,7 @@
   "meta.title": "PDFang: comprimir PDF sin subirlo",
   "meta.description": "Comprime un PDF en el navegador, sin subirlo. Gratis, de código abierto y sin cuenta. Compara antes y después y luego descárgalo.",
   "meta.card": "El nombre PDFang, con dos colmillos mordiendo una hoja de papel. Por @felipebossolani.",
-  "meta.by": "por @felipebossolani"
+  "meta.by": "por @felipebossolani",
+  "offline": "Sin internet. Sigue funcionando.",
+  "proof.offline": "Después de la primera visita funciona sin internet. Apaga el wifi y reduce un archivo: sin conexión, no tiene adónde ir."
 }

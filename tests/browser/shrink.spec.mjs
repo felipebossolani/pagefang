@@ -186,6 +186,31 @@ test("Should_RefuseTheFile_When_APageWasDamaged", async ({ page }) => {
   }
 });
 
+test.describe("offline", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  test("Should_ShrinkAFile_When_TheNetworkIsOff", async ({ page, context }) => {
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await context.setOffline(true);
+    await page.reload();
+    await page.waitForSelector("html[data-ready]");
+    await page.setInputFiles("#file", pdf(withPhoto));
+    await page.getByRole("button", { name: "Shrink" }).click();
+    await expect(page.locator("#result-title")).toContainText("→");
+    // Only the site's own files may be stored.
+    const stored = await page.evaluate(async () => {
+      const urls = [];
+      for (const name of await caches.keys()) for (const { url } of await (await caches.open(name)).keys()) urls.push(url);
+      return { urls, databases: (await indexedDB.databases()).length, local: Object.keys(localStorage) };
+    });
+    expect(stored.urls.length).toBeGreaterThan(20);
+    expect(stored.urls.filter((url) => url.startsWith("blob:") || url.endsWith(".pdf"))).toEqual([]);
+    expect(stored.databases).toBe(0);
+    expect(stored.local).toEqual([]);
+  });
+});
+
 for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-BR", "Escolher PDF"], ["es/", "es", "Elegir PDF"]]) {
   test(`Should_ServeACompletePage_When_LanguageIs_${lang}`, async ({ page, request, baseURL }) => {
     const site = "https://felipebossolani.github.io/pdfang/";

@@ -81,5 +81,7 @@
   "meta.title": "PDFang: compress PDF without uploading",
   "meta.description": "Compress a PDF in your browser without uploading it. Free, open source, no account. Compare before and after, then download.",
   "meta.card": "The name PDFang, with two fangs biting a sheet of paper. By @felipebossolani.",
-  "meta.by": "by @felipebossolani"
+  "meta.by": "by @felipebossolani",
+  "offline": "No internet. Still working.",
+  "proof.offline": "After the first visit it works without internet. Turn off the Wi-Fi and shrink a file: with no connection, there is nowhere for it to go."
 }

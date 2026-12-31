@@ -319,3 +319,10 @@ addEventListener("drop", (event) => {
 await switchLanguage(preferredLanguage());
 document.querySelector(`input[name=strength][value="${Strength.BITE}"]`).checked = true;
 document.documentElement.dataset.ready = "true";
+
+const showConnection = () => { $("offline").hidden = navigator.onLine; };
+addEventListener("online", showConnection);
+addEventListener("offline", showConnection);
+showConnection();
+// Private windows can refuse this. The page then simply needs a network.
+navigator.serviceWorker?.register(new URL("../sw.js", import.meta.url)).catch(() => {});

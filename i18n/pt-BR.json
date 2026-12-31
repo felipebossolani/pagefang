@@ -81,5 +81,7 @@
   "meta.title": "PDFang: diminuir PDF sem enviar o arquivo",
   "meta.description": "Diminua um PDF no navegador, sem enviar o arquivo. Grátis, open source e sem conta. Compare antes e depois e só então baixe.",
   "meta.card": "O nome PDFang, com duas presas mordendo uma folha de papel. Por @felipebossolani.",
-  "meta.by": "por @felipebossolani"
+  "meta.by": "por @felipebossolani",
+  "offline": "Sem internet. Continua funcionando.",
+  "proof.offline": "Depois da primeira visita, funciona sem internet. Desligue o Wi-Fi e diminua um arquivo: sem conexão, não há para onde ele ir."
 }

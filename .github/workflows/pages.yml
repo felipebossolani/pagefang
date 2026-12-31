@@ -1,0 +1,102 @@
+name: Test and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+
+env:
+  BLOOD_VERSION: 0.0.28
+  BLOOD_SHA256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BLOOD_CC: /usr/lib/llvm-18/bin/clang
+      BLOOD_WASM_LD: /usr/lib/llvm-18/bin/wasm-ld
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Clang, wasm-ld and the PDF tools that judge the output
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq clang-18 lld-18 qpdf poppler-utils ghostscript
+      - name: Install Blood
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir -p "$HOME/.blood/bin"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$HOME/.blood/bin"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: npm ci --ignore-scripts
+      - name: Test the engine
+        working-directory: engine
+        run: |
+          blood lint
+          blood test
+      - run: npm run build:engine
+      - run: npm test
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: |
+            dist
+            build/pdfang.wasm
+          retention-days: 7
+
+  browsers:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.toolchain/browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq qpdf poppler-utils ghostscript
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --project=${{ matrix.browser }}
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: browsers
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -9,7 +9,7 @@ export default defineConfig({
   outputDir: "test-results",
   fullyParallel: true,
   workers: process.env.CI ? 2 : 6,
-  use: { baseURL: `http://localhost:${port}/`, locale: "en-US" },
+  use: { baseURL: `http://localhost:${port}/`, locale: "en-US", serviceWorkers: "block" },
   projects: [
     { name: "chromium", use: devices["Desktop Chrome"] },
     { name: "firefox", use: devices["Desktop Firefox"] },

@@ -1,5 +1,6 @@
 // Assembles the static site in dist/. Everything is served from our own origin.
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -51,4 +52,24 @@ await Promise.all([
     "LICENSE_JBIG2", "LICENSE_OPENJPEG", "LICENSE_QCMS", "LICENSE_PDFJS_JBIG2", "LICENSE_PDFJS_OPENJPEG", "LICENSE_PDFJS_QCMS",
   ].map((name) => copy(`node_modules/pdfjs-dist/wasm/${name}`, `vendor/pdfjs/wasm/${name}`)),
 ]);
+
+/** The offline copy: every file of the site except the share cards, which only other sites use. */
+async function writeServiceWorker() {
+  const entries = await readdir(dist, { recursive: true, withFileTypes: true });
+  const files = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(dist, path.join(entry.parentPath, entry.name)))
+    .filter((name) => name !== "sw.js" && !name.startsWith("cards/"))
+    .sort();
+  const hash = createHash("sha256");
+  for (const name of files) hash.update(name).update(await readFile(path.join(dist, name)));
+  const urls = files.map((name) => `./${name.replace(/(^|\/)index\.html$/, "$1")}`);
+  const source = await readFile(path.join(root, "web/sw.js"), "utf8");
+  await writeFile(path.join(dist, "sw.js"), source
+    .replace("{{version}}", hash.digest("hex").slice(0, 16))
+    .replace('["{{files}}"]', JSON.stringify(urls)));
+}
+await copy("LICENSE", "LICENSE");
+await copy("THIRD-PARTY-LICENSES.md", "THIRD-PARTY-LICENSES.md");
+await writeServiceWorker();
 console.log(`built ${dist}`);
