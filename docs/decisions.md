@@ -171,7 +171,8 @@ redirects the old repository address for as long as no new repository takes that
 Cloudflare recommends Workers static assets over Pages for new sites. No server code runs. CI publishes only
 after every test passes, with a key that can deploy this one Worker and cannot touch the domain.
 Cloudflare features that add scripts or make browsers send reports (email hiding, network error logging,
-web analytics) are off.
+web analytics) are off. Web analytics was injected on the first day although the domain was not listed in it, so
+a configuration rule now turns it off for every request. The policy had already blocked the script.
 
 ## 27. The policy is a header as well as a tag
 

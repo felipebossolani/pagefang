@@ -9,3 +9,4 @@ Models: claude-opus-5-6.
 |---|---:|---:|---:|---:|---:|---:|
 | Shrink, public site and launch video | 191 | 259,916 | 947,890 | 19,188,871 | 20,396,868 | $16.62 |
 | Merge, split, organize, benchmarks and new videos | 444 | 456,571 | 1,712,967 | 41,520,549 | 43,690,531 | $31.14 |
+| PageFang: new name, domain and Cloudflare | 560 | 512,088 | 2,175,197 | 52,357,050 | 55,044,895 | $38.12 |
