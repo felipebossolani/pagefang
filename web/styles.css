@@ -221,6 +221,7 @@ select { min-height: 2.75rem; padding: 0 0.5rem; border: 2px solid var(--ink); b
 footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 2rem; max-width: 74rem; margin: clamp(5rem, 14vh, 9rem) auto 0; padding: 1rem 1rem 2rem; border-top: 1px solid var(--ground-line); }
 footer p { display: flex; align-items: center; margin: 0; font-weight: 600; }
 footer a { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; }
+footer .version { width: auto; color: var(--ground-soft); font-size: 0.9375rem; }
 footer .legal { flex: 1 1 24rem; max-width: 62ch; color: var(--ground-soft); font-size: 0.9375rem; font-weight: 400; }
 
 dialog { width: calc(100% - 2rem); max-width: 34rem; padding: 2rem; border: 0; background: var(--paper); color: var(--ink); }

@@ -8,7 +8,7 @@ Shrink, merge, split and organize PDFs in your browser, without uploading them. 
 
 **[Open PDFang](https://felipebossolani.github.io/pdfang/)** · [Watch the video](docs/media/pdfang-en.mp4)
 
-**Status:** the four tools work, also offline.
+**Status:** beta. The four tools work, also offline. See the [changelog](CHANGELOG.md).
 
 ![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pdfang-en.gif)
 

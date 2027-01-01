@@ -1,6 +1,6 @@
 {
   "name": "pdfang",
-  "version": "0.0.0",
+  "version": "0.1.0-beta.1",
   "private": true,
   "description": "Shrink, merge, split and organize PDF files in the browser without uploading them.",
   "license": "MIT",

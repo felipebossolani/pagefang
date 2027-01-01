@@ -8,7 +8,7 @@ Reduce, une, divide y organiza PDF en el navegador, sin subirlos. El motor está
 
 **[Abrir PDFang](https://felipebossolani.github.io/pdfang/es/)** · [Ver el video](docs/media/pdfang-es.mp4)
 
-**Estado:** las cuatro herramientas funcionan, también sin internet.
+**Estado:** beta. Las cuatro herramientas funcionan, también sin internet. Consulta los [cambios](CHANGELOG.md), en inglés.
 
 ![Un PDF cae en la página, dos colmillos lo muerden y pasa de 54,4 MB a 5,6 MB](docs/media/pdfang-es.gif)
 

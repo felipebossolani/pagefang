@@ -8,7 +8,7 @@ Diminua, junte, divida e organize PDFs no navegador, sem enviar o arquivo. O mot
 
 **[Abrir o PDFang](https://felipebossolani.github.io/pdfang/pt-br/)** · [Ver o vídeo](docs/media/pdfang-pt-BR.mp4)
 
-**Situação:** as quatro ferramentas funcionam, inclusive sem internet.
+**Situação:** beta. As quatro ferramentas funcionam, inclusive sem internet. Veja as [mudanças](CHANGELOG.md), em inglês.
 
 ![Um PDF é solto na página, mordido por duas presas, e vai de 54,4 MB para 5,6 MB](docs/media/pdfang-pt-BR.gif)
 

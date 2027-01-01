@@ -12,6 +12,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 await copy("web", ".");
 
+const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const site = "https://felipebossolani.github.io/pdfang/";
 const template = await readFile(path.join(root, "web/index.html"), "utf8");
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -19,7 +20,7 @@ const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&
 /** One static page per language, with the text already in place for slow networks and search engines. */
 async function writePage({ lang, folder, locale }) {
   const messages = JSON.parse(await readFile(path.join(root, `i18n/${lang}.json`), "utf8"));
-  const values = { ...messages, lang, locale, site, url: site + folder, root: folder ? "../" : "", page: folder ? lang : "" };
+  const values = { ...messages, lang, locale, site, version, url: site + folder, root: folder ? "../" : "", page: folder ? lang : "" };
   const lookup = (key) => {
     if (values[key] === undefined) throw new Error(`missing text ${key} in ${lang}`);
     return escape(values[key]);

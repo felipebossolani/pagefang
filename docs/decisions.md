@@ -152,3 +152,9 @@ the browser does not let us see, and a failure stops only the worker.
 files stay readable enough to reach deep code. It runs all tools, limits time and memory, and has qpdf
 judge one accepted output in twenty. An output that fails the engine's own verification counts as a bug.
 Every case is one number, so `--only=<number>` repeats it. CI uses a new seed on each run.
+
+## 24. One version number, in package.json
+
+The build writes it in the footer, linked to the release notes. Each release has a `v` tag and an entry in
+CHANGELOG.md. Betas are published as GitHub pre-releases. Every push to main still goes live, so the version
+names the last release, not each deploy.

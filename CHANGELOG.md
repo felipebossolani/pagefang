@@ -1,0 +1,20 @@
+# Changelog
+
+PDFang follows [Semantic Versioning](https://semver.org). While it is in beta, anything can still change.
+
+## 0.1.0-beta.1 (2026-12-31)
+
+First public beta.
+
+- **Shrink** in three strengths, with a before and after view.
+- **Merge** files in any order, with page ranges for each one.
+- **Split** by ranges, every few pages, or one file per page in a ZIP.
+- **Organize:** reorder, rotate and delete pages, with undo and redo.
+- Every new file is read back and compared with the original before the download is offered.
+- Works offline after the first visit. English, Portuguese and Spanish.
+
+Known limits:
+
+- Protected PDFs are not opened.
+- Merge and split leave out bookmarks and fillable form fields. The page says so first.
+- Not tested on a physical phone.

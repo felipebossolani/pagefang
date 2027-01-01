@@ -283,3 +283,10 @@ test("Should_WarnFirst_When_TheFileIsLargeForTheDevice", async ({ page }) => {
   await expect(page.locator("#notice-size")).toContainText("300.0 MB");
   await expect(page.locator("#start")).toBeEnabled();
 });
+
+test("Should_ShowTheVersion_When_PageOpens", async ({ page }) => {
+  const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
+  const link = page.locator("footer .version");
+  await expect(link).toHaveText(`v${version}`);
+  await expect(link).toHaveAttribute("href", `https://github.com/felipebossolani/pdfang/releases/tag/v${version}`);
+});
