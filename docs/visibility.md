@@ -26,3 +26,9 @@ naming PageFang. Write down whether the answer cites pagefang.com. No scripts, a
 3. ¿Es seguro comprimir un contrato en un sitio web?
 4. ¿Cómo saber si un sitio sube mi PDF?
 5. ¿Comprimir un PDF invalida la firma digital?
+
+## Readings
+
+- **2027-01-01, before any indexing:** a web search for the site's own name does not find it. Lighthouse on a
+  simulated phone gives 100 for performance, accessibility, best practices and SEO on the compress page and on the
+  Ghostscript article, with the largest element painted in 0.9 s. The 15 questions were not asked yet.
