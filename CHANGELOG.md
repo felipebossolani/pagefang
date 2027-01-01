@@ -2,6 +2,10 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
+## 0.4.1 (2027-01-01)
+
+- Firefox: after reloading the page, Split shows the field that belongs to the chosen option.
+
 ## 0.4.0 (2027-01-01)
 
 - Opens PDFs that need no password but have restrictions, such as no editing. It warns first, because the new file will not have those restrictions. PDFs that ask for a password are still refused.

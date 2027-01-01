@@ -2,6 +2,10 @@
 
 O PageFang segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começar com 0, tudo ainda pode mudar.
 
+## 0.4.1 (2027-01-01)
+
+- Firefox: depois de recarregar a página, Dividir mostra o campo da opção escolhida.
+
 ## 0.4.0 (2027-01-01)
 
 - Abre PDFs que não pedem senha mas têm restrições, como não editar. Ele avisa antes, porque o arquivo novo não terá essas restrições. PDFs que pedem senha continuam recusados.

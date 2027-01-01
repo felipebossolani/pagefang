@@ -83,6 +83,15 @@ test("Should_DownloadPartsUnderTheLimit_When_SplittingBySize", async ({ page }) 
   await expect(page.locator("#split-limit")).toHaveValue("20");
 });
 
+test("Should_ShowTheLimit_When_TheBrowserRestoresTheChoice", async ({ page }) => {
+  // Chosen without an event, as Firefox does after a reload.
+  await page.locator("input[name=split][value=fit]").evaluate((input) => { input.checked = true; });
+  await page.setInputFiles("#file", pdf(photos));
+  await page.getByRole("radio", { name: "Split", exact: true }).check();
+  await expect(page.locator("#split-limit")).toBeVisible();
+  await expect(page.locator("#split-ranges")).toBeHidden();
+});
+
 test("Should_KeepBookmarks_When_MergingWholeFiles", async ({ page }) => {
   const plain = simple({ pages: [textPage(0)] }).bytes;
   await page.setInputFiles("#file", [pdf(everything, "rich.pdf"), pdf(plain, "b.pdf")]);

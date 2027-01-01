@@ -240,6 +240,12 @@ function showOptions({ focus = true } = {}) {
   show("options", focus ? $("file-name") : undefined);
 }
 
+/** Shows the field of the chosen way to split. Firefox can restore a choice after a reload, with no event. */
+function showSplitDetail() {
+  const way = document.querySelector("input[name=split]:checked").value;
+  for (const detail of document.querySelectorAll("#tool-split .detail")) detail.hidden = detail.dataset.for !== way;
+}
+
 function chooseTool(tool) {
   current.tool = tool;
   const photos = tool === "photos";
@@ -251,6 +257,7 @@ function chooseTool(tool) {
   $("organize-help").hidden = photos;
   $("photos-add").hidden = !photos;
   if (tool === "merge") mergeList.show(current.items);
+  if (tool === "split") showSplitDetail();
   if (panel === "organize" && organizer.file !== current.items[0].file) {
     organizer.open(current.items[0].file, current.items[0].report.pages);
   }
@@ -756,11 +763,7 @@ for (const input of document.querySelectorAll("input[name=tool]")) {
 for (const input of document.querySelectorAll("input[name=strength]")) {
   input.addEventListener("change", () => { $("shrink-fit").hidden = input.value !== "fit"; });
 }
-for (const input of document.querySelectorAll("input[name=split]")) {
-  input.addEventListener("change", () => {
-    for (const detail of document.querySelectorAll("#tool-split .detail")) detail.hidden = detail.dataset.for !== input.value;
-  });
-}
+for (const input of document.querySelectorAll("input[name=split]")) input.addEventListener("change", showSplitDetail);
 $("start").addEventListener("click", start);
 $("cancel").addEventListener("click", () => current?.abort?.abort());
 for (const button of document.querySelectorAll(".again")) {
