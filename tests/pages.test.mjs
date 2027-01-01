@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Engine, EngineError, Feature, Status } from "../web/src/engine.js";
-import { makeFixtures, simple, textPage } from "./lib/fixtures.mjs";
+import { fitParts } from "../web/src/pages.js";
+import { makeFixtures, rawImage, simple, textPage } from "./lib/fixtures.mjs";
 import { extractText, qpdfCheck, renderPages, run, wasmPath, withTempDir, writeTemp } from "./lib/tools.mjs";
 
 const module = await WebAssembly.compile(await readFile(wasmPath));
@@ -155,4 +156,118 @@ test("Should_BuildManyFiles_When_ADocumentIsSplit", async () => {
   const parts = (await Engine.load(module)).combine([bytes], ({ assemble }) => range(4).map((page) => assemble([{ page }])));
   assert.equal(parts.length, 4);
   for (const [page, part] of parts.entries()) await assertSamePages([bytes], [{ page }], part.bytes);
+});
+
+/** Bookmarks as another program reads them: [depth, title, output page or null]. */
+async function bookmarks(bytes) {
+  const { get, root, pages } = await objects(bytes);
+  const found = [];
+  const walk = (ref, depth) => {
+    for (let item = get(ref); item; item = get(item["/Next"])) {
+      const at = pages.findIndex((page) => page.ref === item["/Dest"]?.[0]);
+      found.push([depth, item["/Title"].replace(/^u:/, ""), at < 0 ? (item["/A"] ? get(item["/A"])["/S"] : null) : at]);
+      if (item["/First"]) walk(item["/First"], depth + 1);
+    }
+  };
+  if (root["/Outlines"]) walk(get(root["/Outlines"])["/First"], 0);
+  return found;
+}
+
+/** Four pages, with every way a bookmark can point to one. */
+const marked = (prefix) => simple({
+  trailer: "/Info 1000 0 R",
+  pages: range(4).map(textPage),
+  extend: (b, kids) => {
+    const [top, one, sub1, sub2, two, web, head] = range(7).map(() => b.reserve());
+    b.set(top, `<< /Type /Outlines /First ${one} 0 R /Last ${head} 0 R /Count 4 >>`);
+    b.set(one, `<< /Title (${prefix} one) /Parent ${top} 0 R /Next ${two} 0 R /First ${sub1} 0 R /Last ${sub2} 0 R /Count -2 /Dest [${kids[0]} 0 R /XYZ 0 700 null] /C [1 0 0] /F 2 >>`);
+    b.set(sub1, `<< /Title (${prefix} named) /Parent ${one} 0 R /Next ${sub2} 0 R /Dest (intro) >>`);
+    b.set(sub2, `<< /Title (${prefix} action) /Parent ${one} 0 R /Prev ${sub1} 0 R /A << /S /GoTo /D /old >> >>`);
+    b.set(two, `<< /Title (${prefix} by number) /Parent ${top} 0 R /Prev ${one} 0 R /Next ${web} 0 R /Dest [3 /Fit] >>`);
+    b.set(web, `<< /Title (${prefix} web) /Parent ${top} 0 R /Prev ${two} 0 R /Next ${head} 0 R /A << /S /URI /URI (https://example.com) >> >>`);
+    b.set(head, `<< /Title (${prefix} \\376) /Parent ${top} 0 R /Prev ${web} 0 R >>`);
+    return `/Outlines ${top} 0 R /Dests << /old << /D [${kids[2]} 0 R /Fit] >> >> /Names << /Dests << /Names [(intro) [${kids[1]} 0 R /FitH 300]] >> >>`;
+  },
+}).bytes;
+
+/** The same file with a title and an author. */
+const titled = (bytes, title) => {
+  const text = bytes.toString("latin1");
+  const at = text.lastIndexOf("xref\n0 ");
+  const start = text.lastIndexOf("xref", text.lastIndexOf("startxref") - 1);
+  const number = Number(/xref\n0 (\d+)/.exec(text.slice(start))[1]);
+  const body = `${number} 0 obj\n<< /Title (${title}) /Author (Ana ${title}) >>\nendobj\n`;
+  const table = text.slice(start, text.lastIndexOf("startxref"))
+    .replace(`xref\n0 ${number}`, `xref\n0 ${number + 1}`)
+    .replace("trailer", `${String(start).padStart(10, "0")} 00000 n \ntrailer`)
+    .replace(`/Size ${number}`, `/Size ${number + 1}`).replace("/Info 1000 0 R", `/Info ${number} 0 R`);
+  assert.ok(at > 0);
+  return Buffer.from(`${text.slice(0, start)}${body}${table}startxref\n${start + body.length}\n%%EOF\n`, "latin1");
+};
+
+const titleOf = async (bytes) => withTempDir(async (dir) => {
+  const { stdout } = await run("pdfinfo", [await writeTemp(dir, "x.pdf", bytes)]);
+  return ["Title", "Author"].map((key) => new RegExp(`^${key}:\\s+(.*)$`, "m").exec(stdout.toString())?.[1]);
+});
+
+test("Should_KeepBookmarksAndTitle_When_FilesAreMerged", async () => {
+  const inputs = [titled(marked("A"), "First"), titled(marked("B"), "Second"), bytesOf("text-only")];
+  const picks = inputs.flatMap((_, source) => range(source === 2 ? 3 : 4).map((page) => ({ source, page })));
+  const { bytes, report } = await combine(inputs, picks);
+  const expected = (name, first) => [
+    [0, `${name} one`, first], [1, `${name} named`, first + 1], [1, `${name} action`, first + 2],
+    [0, `${name} by number`, first + 3], [0, `${name} web`, "/URI"], [0, `${name} \u00fe`, null],
+  ];
+  const found = await bookmarks(bytes);
+  // qpdf shows the last title, which is not plain text, in its own way.
+  assert.deepEqual(found.map(([depth, title, at]) => [depth, title.startsWith("b:") ? `${Buffer.from(title.slice(2), "hex").toString("latin1")}` : title, at]), [...expected("A", 0), ...expected("B", 4)]);
+  assert.ok(report.flags & Feature.OUTLINES);
+  assert.deepEqual(await titleOf(bytes), ["First", "Ana First"]);
+  await assertSamePages(inputs, picks, bytes);
+  const { get, root } = await objects(bytes);
+  const top = get(root["/Outlines"]);
+  const first = get(top["/First"]);
+  assert.deepEqual([top["/Count"], first["/Count"], first["/C"], first["/F"], first["/Dest"].slice(1)], [8, -2, [1, 0, 0], 2, ["/XYZ", 0, 700, null]]);
+});
+
+test("Should_KeepOnlyItsBookmarks_When_ADocumentIsSplit", async () => {
+  const source = titled(marked("A"), "Report");
+  const parts = (await Engine.load(module)).combine([source], ({ assemble }) => range(4).map((page) => assemble([{ page }])));
+  // A bookmark stays when it leads to the page, or holds one that does.
+  assert.deepEqual(await Promise.all(parts.map(({ bytes }) => bookmarks(bytes))), [
+    [[0, "A one", 0]], [[0, "A one", null], [1, "A named", 0]], [[0, "A one", null], [1, "A action", 0]], [[0, "A by number", 0]],
+  ]);
+  for (const { bytes } of parts) assert.deepEqual(await titleOf(bytes), ["Report", "Ana Report"]);
+});
+
+test("Should_NotHang_When_BookmarksGoInCircles", async () => {
+  const source = simple({ pages: [textPage(0)], extend: (b, kids) => {
+    const [top, one, two] = range(3).map(() => b.reserve());
+    b.set(top, `<< /First ${one} 0 R >>`);
+    b.set(one, `<< /Title (one) /Next ${two} 0 R /First ${one} 0 R /Dest [${kids[0]} 0 R /Fit] >>`);
+    b.set(two, `<< /Title (two) /Next ${one} 0 R /First ${top} 0 R >>`);
+    return `/Outlines ${top} 0 R`;
+  } }).bytes;
+  const { bytes } = await combine([source], [{ page: 0 }]);
+  assert.deepEqual((await bookmarks(bytes)).map(([, title]) => title).slice(0, 2), ["one", "two"]);
+});
+
+test("Should_StayUnderTheLimit_When_SplittingBySize", async () => {
+  const image = (seed) => (b) => ({ content: "q 300 0 0 300 50 100 cm /Im Do Q", resources: `/XObject << /Im ${rawImage(b, 60 + seed * 20, 100, 3, { seed })} 0 R >>` });
+  const source = simple({ pages: range(9).map((i) => image(i + 1)) }).bytes;
+  const cut = async (most) => (await Engine.load(module)).combine([source], ({ assemble }) => fitParts(9, most, source.length, (pages) => assemble(pages.map((page) => ({ page })))));
+  const weigh = async (pages) => (await combine([source], pages.map((page) => ({ page })))).bytes.length;
+  const limit = Math.round((await weigh([8])) * 1.5);
+  const { parts } = await cut(limit);
+  assert.deepEqual(parts.flatMap(({ pages }) => pages), range(9));
+  assert.ok(parts.length > 1 && parts.length < 9);
+  for (const [i, { pages, bytes }] of parts.entries()) {
+    assert.ok(bytes.length <= limit);
+    await assertSamePages([source], pages.map((page) => ({ page })), bytes);
+    // One more page would not have fitted.
+    if (i + 1 < parts.length) assert.ok((await weigh([...pages, pages.at(-1) + 1])) > limit);
+  }
+  const small = Math.round((await weigh([4])) * 1.01);
+  const { tooBig } = await cut(small);
+  assert.ok(tooBig.size > small && tooBig.page === 5, JSON.stringify(tooBig));
 });

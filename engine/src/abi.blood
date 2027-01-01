@@ -2,7 +2,7 @@
 ///
 /// A session owns its bytes. The host copies the file in and the result out in
 /// chunks, so neither side ever needs a second full-size buffer. The order is:
-/// new, push..., open, then round_trip, or shrink_start, shrink_step..., finish, or
+/// new, push..., then photo, or open, then round_trip, or shrink_start, shrink_step..., finish, or
 /// attach..., then pick... and assemble as many times as needed.
 namespace pagefang
 
@@ -17,6 +17,8 @@ pub const ERR_VERIFY: u32 = 6
 pub const ERR_SESSION: u32 = 7
 /// Not an error: the result would not be smaller, so there is no output.
 pub const ALREADY_LEAN: u32 = 8
+/// The photo is damaged or of a kind we do not read. 9 is used by the web app.
+pub const ERR_PHOTO: u32 = 10
 
 priv struct Opened {
     priv doc: pdf.Doc,
@@ -91,6 +93,25 @@ pub fn pagefang_push(handle: u64, chunk: [u8]) -> u32 {
             OK
         }
     } ?? ERR_SESSION
+}
+
+/// The input is a JPEG or PNG photo. Makes the output a verified PDF with one page.
+@export("pagefang_photo")
+pub fn pagefang_photo(handle: u64) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_photo(mut s) } ?? ERR_SESSION
+}
+
+priv fn run_photo(mut s: Session) -> u32 {
+    try {
+        let photo = read_photo(s.input.view_of())?
+        s.output = photo_document(photo)?
+        OK
+    } catch {
+        image.Error.PixelLimit { .. } => ERR_LIMIT,
+        image.Error.Malformed | image.Error.Unsupported => ERR_PHOTO,
+        Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
+        e => status_of(e),
+    }
 }
 
 /// Parses the file and fills the report. Nothing is changed yet.

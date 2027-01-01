@@ -41,15 +41,17 @@ pub fn assemble(mut shelf: Shelf, picks: Vec<Pick>, keep: bool) -> Assembled fai
     }
     let layered = layered_source(mut shelf)?
     let parts: Vec<Graph> = []
+    let marks: Vec<Vec<Mark>> = []
     let next = FIRST_PAGE + picks.len().to_u32() - 1u32
     for s in 0..shelf.files.len() {
         let carried = carried_keys(shelf.files.len(), keep, layered == .Some(s))
-        let g = build_part(shelf.files[s].view_of(), mut shelf.docs[s], shelf.pages[s], picks, s.to_u32(), keep, carried, next)?
+        let (g, kept) = build_part(shelf.files[s].view_of(), mut shelf.docs[s], shelf.pages[s], picks, s.to_u32(), keep, carried, next)?
         next += g.objs.len().to_u32()
         parts.push(g)
+        marks.push(move kept)
     }
-    let bytes = write_assembly(mut shelf, parts, picks, keep, layered, next)?
-    let report = verify_assembly(mut shelf, parts, picks, keep, layered, bytes.view_of())?
+    let bytes = write_assembly(mut shelf, parts, marks, picks, keep, layered, next)?
+    let report = verify_assembly(mut shelf, parts, marks, picks, keep, layered, bytes.view_of())?
     Assembled { bytes, report }
 }
 
@@ -121,7 +123,7 @@ priv fn build_part(
     keep: bool,
     carried: Vec<str>,
     first: u32,
-) -> Graph fails { pdf.Error } {
+) -> (Graph, Vec<Mark>) fails { pdf.Error } {
     let g = Graph.empty(first)
     let .Some((root_num, root_gen)) = doc.root_ref else { fail .InvalidTrailer }
     let root = catalog_of(data, mut doc)?
@@ -145,13 +147,22 @@ priv fn build_part(
     }
     if keep {
         visit_entries(data, mut doc, mut g, entries_without(data, doc, root, catalog_skips(trimmed)))?
+    }
+    // Title, author and dates. A new document takes those of its first source.
+    if keep || source == 0u32 {
         if doc.info_ref is .Some((num, gen)) { g.info = intern(data, mut doc, mut g, num, gen)? }
+    }
+    let marks: Vec<Mark> = []
+    if !keep {
+        let high = FIRST_PAGE + picks.len().to_u32() - 1u32
+        marks = keep_marks(read_outline(data, mut doc, root, pages)?, g, trimmed, FIRST_PAGE, high)
+        visit_marks(data, mut doc, mut g, marks)?
     }
     for i in 0..carried.len() {
         if pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), root, carried[i]) is .Some(id) { visit(data, mut doc, mut g, id, 0)? }
     }
     visit_all(data, mut doc, mut g)?
-    g
+    (g, marks)
 }
 
 priv fn visit_entries(data: [u8], mut doc: pdf.Doc, mut g: Graph, entries: Vec<pdf.DictEntry>) fails { pdf.Error } {
@@ -276,7 +287,7 @@ priv fn write_optional(mut buf: std.bytes.Bytes, data: [u8], doc: pdf.Doc, g: Gr
     }
 }
 
-priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, keep: bool, layered: Option<u64>, count: u32) -> Vec<u8> fails { pdf.Error } {
+priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, marks: Vec<Vec<Mark>>, picks: Vec<Pick>, keep: bool, layered: Option<u64>, count: u32) -> Vec<u8> fails { pdf.Error } {
     let version = shelf.docs[0].version
     let layout: Layout = .Classic
     let size: u64 = 0
@@ -287,7 +298,10 @@ priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, ke
         size += shelf.files[s].len()
     }
     let n = Numbering.direct()
-    let o = Output.new(count, size, version, layout)
+    let bookmarks: u64 = 0
+    for s in 0..marks.len() { bookmarks += marks[s].len() }
+    let extra: u32 = if bookmarks > 0 { bookmarks.to_u32() + 1u32 } else { 0 }
+    let o = Output.new(count + extra, size, version, layout)
 
     begin_object(mut o, CATALOG_NUM)
     if keep {
@@ -309,6 +323,11 @@ priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, ke
             }
         }
     }
+    if bookmarks > 0 {
+        o.buf.push_str("/Outlines ")
+        o.buf.push_u64(count.to_u64() + 1)
+        o.buf.push_str(" 0 R")
+    }
     o.buf.push_str("/Pages 2 0 R>>\nendobj\n")
 
     begin_object(mut o, TREE_NUM)
@@ -329,6 +348,7 @@ priv fn write_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, ke
         o.buf.push_str("\nendobj\n")
         check_size(o.buf)?
     }
+    if bookmarks > 0 { write_outline(mut o, shelf, parts, marks, n, count + 1u32)? }
     for s in 0..parts.len() { write_part(mut o, shelf.files[s].view_of(), shelf.docs[s], parts[s], n, layout)? }
     let id: Option<Vec<u8>> = if keep { source_file_id(shelf.files[0].view_of(), shelf.docs[0]) } else { .None }
     finish_output(mut o, Trailer { root: CATALOG_NUM, info: parts[0].info, id }, layout)?
@@ -356,12 +376,14 @@ priv fn write_part(mut o: Output, data: [u8], doc: pdf.Doc, g: Graph, n: Numberi
 }
 
 /// Reads the output back and compares each page, and the kept catalog, with its source.
-priv fn verify_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, keep: bool, layered: Option<u64>, out: [u8]) -> Report fails { pdf.Error, Mismatch } {
+priv fn verify_assembly(mut shelf: Shelf, parts: Vec<Graph>, marks: Vec<Vec<Mark>>, picks: Vec<Pick>, keep: bool, layered: Option<u64>, out: [u8]) -> Report fails { pdf.Error, Mismatch } {
     let after = pdf.parse_doc(out)?
     let written = pdf.collect_pages_strict(out, mut after)?
     if written.len() != picks.len() { fail Mismatch.Count }
     let root = catalog_of(out, mut after)?
     let nothing = Plan { edits: [] }
+    let new_marks = if keep { [] } else { read_outline(out, mut after, root, written)? }
+    let mark: u64 = 0
     for s in 0..parts.len() {
         let data = shelf.files[s].view_of()
         let w = Walk.new()
@@ -388,12 +410,22 @@ priv fn verify_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, k
         if keep {
             let trimmed = is_trimmed(shelf.pages[s], picks, 0)
             compare_entries(data, mut shelf.docs[s], parts[s], out, mut after, mut w, old_root, root, catalog_skips(trimmed))?
-            let old_info = shelf.docs[s].info_ref
-            let new_info = after.info_ref
-            pair_trailer(data, mut shelf.docs[s], parts[s], out, mut after, mut w, old_info, new_info)?
             let old_labels = read_labels(data, mut shelf.docs[s], old_root, shelf.pages[s].len())?
             let new_labels = read_labels(out, mut after, root, picks.len())?
             compare_labels(old_labels, new_labels, picks)?
+        }
+        if keep || s == 0 {
+            let old_info = shelf.docs[s].info_ref
+            let new_info = after.info_ref
+            pair_trailer(data, mut shelf.docs[s], parts[s], out, mut after, mut w, old_info, new_info)?
+        }
+        for i in 0..marks[s].len() {
+            if mark >= new_marks.len() { fail Mismatch.Count }
+            compare_marks(marks[s][i], new_marks[mark])?
+            let old_action = marks[s][i].action_of()
+            let new_action = new_marks[mark].action_of()
+            compare_optional(data, mut shelf.docs[s], parts[s], out, mut after, mut w, old_action, new_action)?
+            mark += 1
         }
         let carried = carried_keys(parts.len(), keep, layered == .Some(s))
         for i in 0..carried.len() {
@@ -403,6 +435,7 @@ priv fn verify_assembly(mut shelf: Shelf, parts: Vec<Graph>, picks: Vec<Pick>, k
         }
         compare_queue(data, mut shelf.docs[s], parts[s], nothing, out, mut after, mut w)?
     }
+    if mark != new_marks.len() { fail Mismatch.Count }
     let graph = build_graph(out, mut after)?
     inspect(out, mut after, graph)?
 }

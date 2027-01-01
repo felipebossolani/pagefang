@@ -1,0 +1,444 @@
+/// Turns one photo into a PDF with one page. A JPEG keeps its exact picture data; only what
+/// describes the camera, the place and the time is left out. A PNG keeps its exact pixels.
+namespace pagefang
+
+priv const IMAGE_NUM: u32 = 5
+/// A4 in hundredths of a point.
+priv const PAPER_SHORT: u64 = 59528
+priv const PAPER_LONG: u64 = 84189
+
+pub struct Photo {
+    priv w: u32,
+    priv h: u32,
+    /// 1 for gray, 3 for color.
+    priv channels: u32,
+    /// How the picture must be turned or mirrored to be seen upright, from 1 to 8, as in EXIF.
+    priv orientation: u32,
+    priv bytes: Vec<u8>,
+    /// Color profile. Empty when there is none we can use.
+    priv profile: Vec<u8>,
+    /// PNG pixels before compression, to compare with the output. Empty for a JPEG.
+    priv samples: Vec<u8>,
+}
+
+priv fn be16(data: [u8], at: u64) -> u64 fails { image.Error } {
+    if at + 2 > data.len() { fail .Malformed }
+    data[at].to_u64() * 256 + data[at + 1].to_u64()
+}
+
+priv fn starts_with(data: [u8], at: u64, lit: str) -> bool {
+    at + lit.len() <= data.len() && std.bytes.eq(data[at..(at + lit.len())], std.bytes.of_str(lit).view_of())
+}
+
+pub fn read_photo(data: [u8]) -> Photo fails { image.Error } {
+    if data.len() > 3 && data[0] == 255u8 && data[1] == 216u8 && data[2] == 255u8 { return read_jpeg(data)? }
+    if data.len() > 8 && data[0] == 137u8 && starts_with(data, 1, "PNG") { return read_png(data)? }
+    fail .Unsupported
+}
+
+/// Copies the parts of a JPEG that make the picture and stops where the picture ends. Comments,
+/// EXIF, previews and anything a camera stores after the picture stay out.
+priv fn read_jpeg(data: [u8]) -> Photo fails { image.Error } {
+    let p = Photo { w: 0, h: 0, channels: 0, orientation: 1, bytes: [255, 216], profile: [], samples: [] }
+    let chunks: u64 = 0
+    let at: u64 = 2
+    loop {
+        if at + 2 > data.len() || data[at] != 255u8 { fail .Malformed }
+        let marker = data[at + 1]
+        if marker == 255u8 {
+            at += 1
+            continue
+        }
+        if marker == 217u8 {
+            p.bytes.push_bytes([255, 217])
+            break
+        }
+        // Everything else has a length.
+        if marker < 192u8 || (marker >= 208u8 && marker < 217u8) { fail .Malformed }
+        let size = be16(data, at + 2)?
+        let end = at + 2 + size
+        if size < 2 || end > data.len() { fail .Malformed }
+        let body = data[(at + 4)..end]
+        let keep = false
+        if marker == 225u8 {
+            if starts_with(body, 0, "Exif\0\0") { p.orientation = exif_orientation(body[6..body.len()]) }
+        } else if marker == 226u8 {
+            if starts_with(body, 0, "ICC_PROFILE\0") && body.len() > 14 && body[12].to_u64() == chunks + 1 {
+                p.profile.push_bytes(body[14..body.len()])
+                chunks += 1
+            }
+        } else if marker == 224u8 {
+            // Without the optional preview.
+            keep = starts_with(body, 0, "JFIF\0") && body.len() == 14
+        } else if marker == 238u8 {
+            keep = starts_with(body, 0, "Adobe") && body.len() == 12
+        } else if marker == 192u8 || marker == 193u8 || marker == 194u8 {
+            if p.w != 0u32 || body.len() < 6 { fail .Malformed }
+            if body[0] != 8u8 { fail .Unsupported }
+            p.h = be16(body, 1)?.to_u32()
+            p.w = be16(body, 3)?.to_u32()
+            p.channels = body[5].to_u32()
+            if p.w == 0u32 || p.h == 0u32 || (p.channels != 1u32 && p.channels != 3u32) { fail .Unsupported }
+            keep = true
+        } else if marker == 196u8 || (marker >= 218u8 && marker <= 221u8) {
+            keep = true
+        } else if marker < 208u8 {
+            fail .Unsupported
+        }
+        if keep { p.bytes.push_bytes(data[at..end]) }
+        at = end
+        if marker == 218u8 {
+            while at + 1 < data.len() && (data[at] != 255u8 || data[at + 1] == 0u8 || (data[at + 1] >= 208u8 && data[at + 1] < 216u8)) { at += 1 }
+            p.bytes.push_bytes(data[end..at])
+        }
+    }
+    if !usable_profile(p.profile.view_of(), p.channels) { p.profile = [] }
+    // Proves that the picture can be read, at an eighth of the size to save time.
+    let caps = image.Caps { max_pixels: MAX_IMAGE_PIXELS }
+    let (header, frame) = image.jpeg.read_frame(p.bytes.view_of(), caps)?
+    if header.w != p.w || header.h != p.h || header.channels.to_u32() != p.channels { fail .Malformed }
+    let _ = image.jpeg.decode_frame(p.bytes.view_of(), header, move frame, caps, image.JpegOptions { scale: 1 })?
+    p
+}
+
+priv fn tiff_number(tiff: [u8], little: bool, at: u64, size: u64) -> u64 {
+    if at + size > tiff.len() { return 0 }
+    let value: u64 = 0
+    for i in 0..size { value = value * 256 + tiff[if little { at + size - 1 - i } else { at + i }].to_u64() }
+    value
+}
+
+/// 1 when it is missing or makes no sense.
+priv fn exif_orientation(tiff: [u8]) -> u32 {
+    let little = starts_with(tiff, 0, "II")
+    if !little && !starts_with(tiff, 0, "MM") { return 1 }
+    let list = tiff_number(tiff, little, 4, 4)
+    for i in 0..tiff_number(tiff, little, list, 2) {
+        let entry = list + 2 + i * 12
+        if entry + 12 > tiff.len() { break }
+        if tiff_number(tiff, little, entry, 2) == 274 {
+            let value = tiff_number(tiff, little, entry + 8, 2)
+            return if value >= 1 && value <= 8 { value.to_u32() } else { 1 }
+        }
+    }
+    1
+}
+
+priv fn usable_profile(profile: [u8], channels: u32) -> bool {
+    profile.len() > 128 && starts_with(profile, 36, "acsp") && starts_with(profile, 16, if channels == 1u32 { "GRAY" } else { "RGB " })
+}
+
+priv struct PngParts {
+    priv w: u64,
+    priv h: u64,
+    priv depth: u64,
+    /// 0 gray, 2 color, 3 palette, 4 gray with alpha, 6 color with alpha.
+    priv kind: u8,
+    priv palette: Vec<u8>,
+    priv clear: Vec<u8>,
+    priv profile: Vec<u8>,
+    priv packed: Vec<u8>,
+}
+
+/// Collects the chunks that make the picture. The engine has its own small PNG reader because the
+/// one in the `image` package brings every other format along.
+priv fn png_parts(data: [u8]) -> PngParts fails { image.Error } {
+    let p = PngParts { w: 0, h: 0, depth: 0, kind: 0, palette: [], clear: [], profile: [], packed: [] }
+    let at: u64 = 8
+    loop {
+        let size = be16(data, at)? * 65536 + be16(data, at + 2)?
+        if at + 12 > data.len() || size > data.len() - at - 12 { fail .Malformed }
+        let body = data[(at + 8)..(at + 8 + size)]
+        if (at == 8) != starts_with(data, at + 4, "IHDR") { fail .Malformed }
+        if at == 8 {
+            if size != 13 { fail .Malformed }
+            p.w = be16(body, 0)? * 65536 + be16(body, 2)?
+            p.h = be16(body, 4)? * 65536 + be16(body, 6)?
+            p.depth = body[8].to_u64()
+            p.kind = body[9]
+            if p.w == 0 || p.h == 0 { fail .Malformed }
+            if p.w > 65535 || p.h > 65535 || p.w * p.h > MAX_IMAGE_PIXELS { fail .PixelLimit { w: p.w.to_u32(), h: p.h.to_u32() } }
+            if body[10] != 0u8 || body[11] != 0u8 || body[12] != 0u8 { fail .Unsupported }
+        } else if starts_with(data, at + 4, "PLTE") {
+            p.palette = body.to_vec()
+        } else if starts_with(data, at + 4, "tRNS") {
+            p.clear = body.to_vec()
+        } else if starts_with(data, at + 4, "iCCP") {
+            let name: u64 = 0
+            while name < body.len() && body[name] != 0u8 { name += 1 }
+            if name + 2 < body.len() { p.profile = inflate_plain(body[(name + 2)..body.len()]) ?? [] }
+        } else if starts_with(data, at + 4, "IDAT") {
+            p.packed.push_bytes(body)
+        } else if starts_with(data, at + 4, "IEND") {
+            break
+        }
+        at += size + 12
+    }
+    p
+}
+
+/// Undoes the row filters in place. Each row starts with the number of its filter.
+priv fn unfilter(mut rows: Vec<u8>, stride: u64, step: u64) fails { image.Error } {
+    let count = rows.len() / (stride + 1)
+    for y in 0..count {
+        let row = y * (stride + 1) + 1
+        let kind = rows[row - 1]
+        if kind > 4u8 { fail .Malformed }
+        if kind == 0u8 { continue }
+        for x in 0..stride {
+            let left: u8 = if x >= step { rows[row + x - step] } else { 0 }
+            let up: u8 = if y > 0 { rows[row - stride - 1 + x] } else { 0 }
+            let corner: u8 = if y > 0 && x >= step { rows[row - stride - 1 + x - step] } else { 0 }
+            rows[row + x] = restored(kind, rows[row + x], left, up, corner)
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn restored(kind: u8, step: u8, left: u8, up: u8, corner: u8) -> u8 {
+    match kind {
+        1 => step + left,
+        2 => step + up,
+        3 => step + ((left.to_u32() + up.to_u32()) / 2u32).to_u8(),
+        4 => step + paeth(left, up, corner),
+        _ => step,
+    }
+}
+
+priv fn read_png(data: [u8]) -> Photo fails { image.Error } {
+    let p = png_parts(data)?
+    let channels: u64 = match p.kind {
+        0 | 3 => 1,
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        _ => fail .Malformed,
+    }
+    let small = p.depth == 1 || p.depth == 2 || p.depth == 4
+    if !(p.depth == 8 || (p.depth == 16 && p.kind != 3u8) || (small && (p.kind == 0u8 || p.kind == 3u8))) { fail .Malformed }
+    let stride = (p.w * channels * p.depth + 7) / 8
+    let size = (stride + 1) * p.h
+    let options = std.compress.deflate.Options { max_out: size, max_blocks: pdf.MAX_DEFLATE_BLOCKS, size_hint: size }
+    let rows: Vec<u8> = []
+    let done = try std.compress.deflate.inflate_zlib_consumed_into(p.packed.view_of(), options, mut rows)
+    if !(done is .Ok(_)) { fail .Malformed }
+    if rows.len() != size { fail .Malformed }
+    unfilter(mut rows, stride, std.num.max<u64>(1, channels * p.depth / 8))?
+
+    let seen: Vec<u8> = Vec.with_capacity(p.w * p.h * 3)
+    let gray = true
+    let top = (1u64 << p.depth) - 1
+    let values: [u64; 4] = [0, 0, 0, 0]
+    for y in 0..p.h {
+        let row = y * (stride + 1) + 1
+        for x in 0..p.w {
+            for c in 0..channels {
+                let i = x * channels + c
+                values[c] = if p.depth == 8 {
+                    rows[row + i].to_u64()
+                } else if p.depth == 16 {
+                    rows[row + i * 2].to_u64() * 256 + rows[row + i * 2 + 1].to_u64()
+                } else {
+                    (rows[row + i * p.depth / 8].to_u64() >> (8 - p.depth - i * p.depth % 8)) & top
+                }
+            }
+            let color: [u64; 3] = [0, 0, 0]
+            let alpha: u64 = 255
+            if p.kind == 3u8 {
+                let at = values[0]
+                if at * 3 + 3 > p.palette.len() { fail .Malformed }
+                for c in 0u64..3u64 { color[c] = p.palette[at * 3 + c].to_u64() }
+                if at < p.clear.len() { alpha = p.clear[at].to_u64() }
+            } else {
+                let colored = p.kind == 2u8 || p.kind == 6u8
+                for c in 0u64..3u64 { color[c] = to_byte(values[if colored { c } else { 0 }], top) }
+                if p.kind == 4u8 || p.kind == 6u8 {
+                    alpha = to_byte(values[channels - 1], top)
+                } else if p.clear.len() >= channels * 2 {
+                    // One exact color stands for transparent.
+                    let same = true
+                    for c in 0..channels { if p.clear[c * 2].to_u64() * 256 + p.clear[c * 2 + 1].to_u64() != values[c] { same = false } }
+                    if same { alpha = 0 }
+                }
+            }
+            // Transparent parts are seen on white paper.
+            for c in 0u64..3u64 { seen.push(((color[c] * alpha + 255 * (255 - alpha) + 127) / 255).to_u8()) }
+            if color[0] != color[1] || color[0] != color[2] { gray = false }
+        }
+    }
+    let profile = p.profile
+    if !usable_profile(profile.view_of(), 3) { profile = [] }
+    let samples: Vec<u8> = if gray && profile.len() == 0 {
+        let one: Vec<u8> = Vec.with_capacity(p.w * p.h)
+        for i in 0..p.w * p.h { one.push(seen[i * 3]) }
+        one
+    } else { seen }
+    let n = samples.len() / (p.w * p.h)
+    let filtered_rows = filter_rows(samples.view_of(), p.w * n, n)
+    let bytes = std.compress.deflate.deflate_zlib_level(filtered_rows.view_of(), LEVEL)
+    Photo { w: p.w.to_u32(), h: p.h.to_u32(), channels: n.to_u32(), orientation: 1, bytes, profile, samples }
+}
+
+/// A level from 0 to `top` on the scale from 0 to 255.
+priv fn to_byte(value: u64, top: u64) -> u64 { (value * 255 + top / 2) / top }
+
+@overflow(wrap)
+priv fn predicted(kind: u8, here: u8, left: u8, up: u8, corner: u8) -> u8 {
+    match kind {
+        1 => here - left,
+        2 => here - up,
+        4 => here - paeth(left, up, corner),
+        _ => here,
+    }
+}
+
+priv fn distance(a: i32, b: i32) -> i32 { if a > b { a - b } else { b - a } }
+
+priv fn paeth(left: u8, up: u8, corner: u8) -> u8 {
+    let guess = left.to_i32() + up.to_i32() - corner.to_i32()
+    let (a, b, c) = (distance(guess, left.to_i32()), distance(guess, up.to_i32()), distance(guess, corner.to_i32()))
+    if a <= b && a <= c { left } else if b <= c { up } else { corner }
+}
+
+/// PNG row filters, which PDF readers also know. The smallest sum of steps usually packs best.
+priv fn filter_rows(samples: [u8], stride: u64, step: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(samples.len() + samples.len() / stride)
+    let kinds: [u8; 4] = [0, 1, 2, 4]
+    let rows = samples.len() / stride
+    for y in 0..rows {
+        let row = y * stride
+        let best: u8 = 0
+        let least: u64 = 18_446_744_073_709_551_615
+        for k in 0u64..4u64 {
+            let sum: u64 = 0
+            // Every seventh byte is enough to choose.
+            let x: u64 = 0
+            while x < stride {
+                let v = filtered(samples, row, x, stride, step, kinds[k])
+                sum += if v < 128u8 { v.to_u64() } else { 256 - v.to_u64() }
+                x += 7
+            }
+            if sum < least {
+                least = sum
+                best = kinds[k]
+            }
+        }
+        out.push(best)
+        for x in 0..stride { out.push(filtered(samples, row, x, stride, step, best)) }
+    }
+    out
+}
+
+priv fn filtered(samples: [u8], row: u64, x: u64, stride: u64, step: u64, kind: u8) -> u8 {
+    let left: u8 = if x >= step { samples[row + x - step] } else { 0 }
+    let up: u8 = if row > 0 { samples[row - stride + x] } else { 0 }
+    let corner: u8 = if row > 0 && x >= step { samples[row - stride + x - step] } else { 0 }
+    predicted(kind, samples[row + x], left, up, corner)
+}
+
+/// Width and height of the page in hundredths of a point: the whole photo on A4, upright or lying
+/// down, without borders. Small pictures are not enlarged beyond 72 dots per inch.
+priv fn page_size(w: u64, h: u64) -> (u64, u64) {
+    let (most_w, most_h) = if w > h { (PAPER_LONG, PAPER_SHORT) } else { (PAPER_SHORT, PAPER_LONG) }
+    if w * 100 <= most_w && h * 100 <= most_h { return (std.num.max<u64>(w * 100, 300), std.num.max<u64>(h * 100, 300)) }
+    let (pw, ph) = if most_w * h <= most_h * w { (most_w, most_w * h / w) } else { (most_h * w / h, most_h) }
+    (std.num.max<u64>(pw, 300), std.num.max<u64>(ph, 300))
+}
+
+priv fn push_points(mut buf: std.bytes.Bytes, hundredths: u64) {
+    buf.push_str(" ")
+    buf.push_u64(hundredths / 100)
+    buf.push_str(".")
+    push_padded(mut buf, hundredths % 100, 2)
+}
+
+/// Draws the unit square of the picture over the page, upright.
+priv fn push_placement(mut buf: std.bytes.Bytes, orientation: u32, w: u64, h: u64) {
+    // For each value: which side each of the six numbers takes, and its sign.
+    let m: [i64; 6] = match orientation {
+        2 => [-1, 0, 0, 2, 1, 0],
+        3 => [-1, 0, 0, -2, 1, 2],
+        4 => [1, 0, 0, -2, 0, 2],
+        5 => [0, -2, -1, 0, 1, 2],
+        6 => [0, -2, 1, 0, 0, 2],
+        7 => [0, 2, 1, 0, 0, 0],
+        8 => [0, 2, -1, 0, 1, 0],
+        _ => [1, 0, 0, 2, 0, 0],
+    }
+    buf.push_str("q")
+    for i in 0u64..6u64 {
+        if m[i] < 0 { buf.push_str(" -") }
+        let side: u64 = if m[i] == 0 { 0 } else if m[i] == 1 || m[i] == -1 { w } else { h }
+        if m[i] < 0 {
+            buf.push_u64(side / 100)
+            buf.push_str(".")
+            push_padded(mut buf, side % 100, 2)
+        } else {
+            push_points(mut buf, side)
+        }
+    }
+    buf.push_str(" cm /Photo Do Q")
+}
+
+/// Writes the page and reads it back. The picture must be there, byte for byte.
+pub fn photo_document(p: Photo) -> Vec<u8> fails { pdf.Error, Mismatch } {
+    let turned = p.orientation >= 5u32
+    let (w, h) = page_size((if turned { p.h } else { p.w }).to_u64(), (if turned { p.w } else { p.h }).to_u64())
+    let content = std.bytes.Bytes.new()
+    push_placement(mut content, p.orientation, w, h)
+    let has_profile = p.profile.len() > 0
+    let o = Output.new(if has_profile { 6 } else { 5 }, p.bytes.len() + p.profile.len(), pdf.Version { major: 1, minor: 7 }, .Classic)
+    begin_object(mut o, 1)
+    o.buf.push_str("<</Type/Catalog/Pages 2 0 R>>\nendobj\n")
+    begin_object(mut o, 2)
+    o.buf.push_str("<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n")
+    begin_object(mut o, 3)
+    o.buf.push_str("<</Type/Page/Parent 2 0 R/MediaBox[0 0")
+    push_points(mut o.buf, w)
+    push_points(mut o.buf, h)
+    o.buf.push_str("]/Contents 4 0 R/Resources<</XObject<</Photo 5 0 R>>>>>>\nendobj\n")
+    begin_object(mut o, 4)
+    o.buf.push_str("<<")
+    finish_stream(mut o.buf, content.view_of())
+    o.buf.push_str("\nendobj\n")
+    begin_object(mut o, IMAGE_NUM)
+    o.buf.push_str("<</Type/XObject/Subtype/Image/BitsPerComponent 8/Width ")
+    o.buf.push_u64(p.w.to_u64())
+    o.buf.push_str("/Height ")
+    o.buf.push_u64(p.h.to_u64())
+    o.buf.push_str(if has_profile { "/ColorSpace[/ICCBased 6 0 R]" } else if p.channels == 1u32 { "/ColorSpace/DeviceGray" } else { "/ColorSpace/DeviceRGB" })
+    if p.samples.len() > 0 {
+        o.buf.push_str("/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors ")
+        o.buf.push_u64(p.channels.to_u64())
+        o.buf.push_str("/Columns ")
+        o.buf.push_u64(p.w.to_u64())
+        o.buf.push_str(">>")
+    } else {
+        o.buf.push_str("/Filter/DCTDecode")
+    }
+    finish_stream(mut o.buf, p.bytes.view_of())
+    o.buf.push_str("\nendobj\n")
+    if has_profile {
+        begin_object(mut o, 6)
+        o.buf.push_str("<</N ")
+        o.buf.push_u64(p.channels.to_u64())
+        finish_stream(mut o.buf, p.profile.view_of())
+        o.buf.push_str("\nendobj\n")
+    }
+    finish_output(mut o, Trailer { root: 1, info: 0, id: .None }, .Classic)?
+    let out = o.buf.into_vec()
+    verify_photo(p, out.view_of())?
+    out
+}
+
+priv fn verify_photo(p: Photo, out: [u8]) fails { pdf.Error, Mismatch } {
+    let doc = pdf.parse_doc(out)?
+    if pdf.collect_pages_strict(out, mut doc)?.len() != 1 { fail Mismatch.Count }
+    let id = pdf.get_obj(out, mut doc, IMAGE_NUM)?
+    let .Stream { dict, data_start, data_len, .. } = pdf.arena_get(doc.arena, id) else { fail Mismatch.Kind }
+    let raw = out[data_start..(data_start + data_len)]
+    if !std.bytes.eq(raw, p.bytes.view_of()) { fail Mismatch.StreamData }
+    if p.samples.len() == 0 { return }
+    let back = pdf.decode_stream_with_dict(out, doc.arena, doc.objstm_pool.view_of(), dict, raw, MAX_IMAGE_PIXELS * 3)?
+    if !std.bytes.eq(back.view_of(), p.samples.view_of()) { fail Mismatch.StreamData }
+}

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Engine, EngineError, Status, Strength } from "../web/src/engine.js";
 import { makeFixtures, simple, draw, jpeg, jpegImage, rawImage } from "./lib/fixtures.mjs";
+import { asPhone, png, wideProfile } from "./lib/photos.mjs";
 import { prng } from "./lib/pdf-builder.mjs";
 import { qpdfCheck, wasmPath, withTempDir, writeTemp } from "./lib/tools.mjs";
 
@@ -53,6 +54,11 @@ const JOBS = {
   split: (engine, bytes) => pagesJob(engine, [bytes], (all) => all.slice(-1), false),
   merge: (engine, bytes) => pagesJob(engine, [bytes, bytes], (all) => all, false),
 };
+const photoJob = (engine, bytes) => {
+  const page = engine.photo(bytes);
+  engine.inspect(page);
+  return { bytes: page };
+};
 const pagesJob = (engine, inputs, choose, keep) => engine.combine(inputs, ({ reports, assemble }) => {
   const last = inputs.length - 1;
   return assemble(choose(Array.from({ length: reports[last].pages }, (_, page) => ({ source: last, page }))), { keep });
@@ -66,6 +72,9 @@ async function seeds() {
     { name: "small-jpeg", bytes: image((b) => jpegImage(b, rgb, 300, 400, "/DeviceRGB")) },
     { name: "small-gray-jpeg", bytes: image((b) => jpegImage(b, gray, 300, 400, "/DeviceGray")) },
     { name: "small-raw", bytes: image((b) => rawImage(b, 300, 400, 3, { seed: 3 })) },
+    { name: "phone-photo", photo: true, bytes: asPhone(rgb, { orientation: 6, profile: wideProfile() }) },
+    { name: "png-palette", photo: true, bytes: png({ width: 90, height: 70, kind: 3, depth: 4, sample: (x, y) => (x + y) % 16, chunks: [["PLTE", Array.from({ length: 48 }, (_, i) => i * 5)], ["tRNS", [0, 99]]] }) },
+    { name: "png-alpha", photo: true, bytes: png({ width: 70, height: 90, kind: 6, sample: (x, y, c) => (x * c + y) % 256 }) },
   ];
 }
 
@@ -117,7 +126,8 @@ if (isMainThread) {
   parentPort.on("message", async (seed) => {
     const random = prng(seed);
     const source = workerData[Math.floor(random() * workerData.length)];
-    const job = names[Math.floor(random() * names.length)];
+    const picked = names[Math.floor(random() * names.length)];
+    const job = source.photo ? "photo" : picked;
     const input = mutate(source.bytes, random);
     const label = `${source.name} ${job}`;
     const engine = await Engine.load(module);
@@ -125,7 +135,7 @@ if (isMainThread) {
     const result = { accepted: false, judged: false };
     let output;
     try {
-      output = JOBS[job](engine, input).bytes;
+      output = (source.photo ? photoJob : JOBS[job])(engine, input).bytes;
       result.accepted = true;
     } catch (error) {
       if (error instanceof EngineError) result.status = nameOf(error.status);
@@ -142,7 +152,7 @@ if (isMainThread) {
         const [before, after] = await Promise.all([
           qpdfCheck(await writeTemp(dir, "before.pdf", input)), qpdfCheck(await writeTemp(dir, "after.pdf", output)),
         ]);
-        if (after && !before) result.failure = `QPDF ${label}: ${after.slice(0, 200).replaceAll("\n", " ")}`;
+        if (after && (!before || source.photo)) result.failure = `QPDF ${label}: ${after.slice(0, 200).replaceAll("\n", " ")}`;
       });
     }
     parentPort.postMessage(result);

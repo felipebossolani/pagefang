@@ -1,0 +1,350 @@
+/// Bookmarks. Merge and split write a new bookmark tree, because the old one points to pages that
+/// may be elsewhere or missing. The tree is handled as a flat list in reading order, with depths.
+namespace pagefang
+
+priv const MAX_MARKS: u64 = 200_000
+priv const MAX_DEST_STEPS: u64 = 4
+
+pub struct Mark {
+    priv depth: u64,
+    priv title: Vec<u8>,
+    /// Object number of the page it opens, in the file it was read from or written to. 0 for none.
+    priv page: u32,
+    priv gen: u16,
+    /// The rest of the destination, such as `/XYZ 0 700 0`.
+    priv place: Vec<u8>,
+    /// Color and style, as written in the file.
+    priv color: Vec<u8>,
+    priv style: i64,
+    /// Its children start hidden.
+    priv closed: bool,
+    /// An action that does not open a page of this file, such as a web link.
+    priv action: Option<pdf.ObjId>,
+}
+
+priv struct Names {
+    priv keys: Vec<Vec<u8>>,
+    priv dests: Vec<pdf.ObjId>,
+    priv index: Map<u64, u64>,
+}
+
+priv fn Names.add(mut names: Names, kind: u8, text: [u8], dest: pdf.ObjId) {
+    let key: Vec<u8> = [kind]
+    key.push_bytes(text)
+    let hash = std.hash.xxh64(key.view_of(), 0)
+    if names.index.get_cloned(hash) is .Some(_) { return }
+    names.index.insert(hash, names.keys.len())
+    names.keys.push(move key)
+    names.dests.push(dest)
+}
+
+priv fn Names.find(names: Names, kind: u8, text: [u8]) -> Option<pdf.ObjId> {
+    let key: Vec<u8> = [kind]
+    key.push_bytes(text)
+    let .Some(i) = names.index.get_cloned(std.hash.xxh64(key.view_of(), 0)) else { return .None }
+    if std.bytes.eq(names.keys[i].view_of(), key.view_of()) { .Some(names.dests[i]) } else { .None }
+}
+
+/// Named destinations: old files use names in the catalog, newer ones a tree of strings.
+priv fn read_names(data: [u8], mut doc: pdf.Doc, root: pdf.ObjId) -> Names fails { pdf.Error } {
+    let names = Names { keys: [], dests: [], index: Map.new() }
+    if lookup(data, mut doc, root, "Dests")? is .Some(old) {
+        if pdf.arena_get(doc.arena, old) is .Dict { start, len } {
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                names.add('n', span_bytes(data, doc, entry.key), entry.val)
+            }
+        }
+    }
+    let .Some(tree) = lookup(data, mut doc, root, "Names")? else { return names }
+    let .Some(top) = lookup(data, mut doc, tree, "Dests")? else { return names }
+    let queue: Vec<pdf.ObjId> = [top]
+    let seen: Set<pdf.ObjId> = Set.new()
+    let head: u64 = 0
+    while head < queue.len() {
+        let node = queue[head]
+        head += 1
+        if !seen.insert(node) { continue }
+        if lookup(data, mut doc, node, "Kids")? is .Some(kids) {
+            if pdf.arena_get(doc.arena, kids) is .Array { start, len } {
+                for i in 0..len.to_u64() {
+                    let item = doc.arena.items()[start.to_u64() + i]
+                    queue.push(pdf.resolve_obj(data, mut doc, item)?)
+                }
+            }
+        }
+        let .Some(pairs) = lookup(data, mut doc, node, "Names")? else { continue }
+        let .Array { start, len } = pdf.arena_get(doc.arena, pairs) else { continue }
+        for i in 0..(len.to_u64() / 2) {
+            let item = doc.arena.items()[start.to_u64() + i * 2]
+            let key = pdf.resolve_obj(data, mut doc, item)?
+            if pdf.arena_get(doc.arena, key) is .Str(s) {
+                names.add('s', span_bytes(data, doc, s), doc.arena.items()[start.to_u64() + i * 2 + 1])
+            }
+        }
+    }
+    names
+}
+
+/// The array behind a destination, which can be a name or sit inside a dictionary.
+priv fn explicit_dest(data: [u8], mut doc: pdf.Doc, names: Names, from: pdf.ObjId) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let id = pdf.resolve_obj(data, mut doc, from)?
+    for _ in 0..MAX_DEST_STEPS {
+        let next: Option<pdf.ObjId> = match pdf.arena_get(doc.arena, id) {
+            .Array { .. } => return .Some(id),
+            .Name(s) => names.find('n', span_bytes(data, doc, s)),
+            .Str(s) => names.find('s', span_bytes(data, doc, s)),
+            .Dict { .. } => lookup(data, mut doc, id, "D")?,
+            _ => .None,
+        }
+        let .Some(found) = next else { return .None }
+        id = pdf.resolve_obj(data, mut doc, found)?
+    }
+    .None
+}
+
+/// Numbers and names of an array from item `from` on, in one fixed notation.
+priv fn plain_items(data: [u8], mut doc: pdf.Doc, array: pdf.ObjId, from: u64) -> Vec<u8> fails { pdf.Error } {
+    let buf = std.bytes.Bytes.new()
+    if pdf.arena_get(doc.arena, array) is .Array { start, len } {
+        for i in from..std.num.min<u64>(len.to_u64(), from + 8) {
+            let item = doc.arena.items()[start.to_u64() + i]
+            let id = pdf.resolve_obj(data, mut doc, item)?
+            match pdf.arena_get(doc.arena, id) {
+                .Name(s) => write_name(mut buf, span_bytes(data, doc, s)),
+                .Int(v) => { buf.push_str(" "); buf.push_i64(v) },
+                .Real(s) => { buf.push_str(" "); buf.push_bytes(span_bytes(data, doc, s)) },
+                _ => buf.push_str(" null"),
+            }
+        }
+    }
+    buf.into_vec()
+}
+
+priv fn int_of(data: [u8], mut doc: pdf.Doc, id: pdf.ObjId, key: str) -> i64 fails { pdf.Error } {
+    let .Some(value) = lookup(data, mut doc, id, key)? else { return 0 }
+    if pdf.arena_get(doc.arena, value) is .Int(v) { v } else { 0 }
+}
+
+/// Bookmarks of a document in reading order. Items met twice are left out, as viewers do.
+pub fn read_outline(data: [u8], mut doc: pdf.Doc, root: pdf.ObjId, pages: Vec<pdf.PageInfo>) -> Vec<Mark> fails { pdf.Error } {
+    let marks: Vec<Mark> = []
+    let .Some(top) = lookup(data, mut doc, root, "Outlines")? else { return marks }
+    let .Some(first) = lookup(data, mut doc, top, "First")? else { return marks }
+    let names = read_names(data, mut doc, root)?
+    let seen: Set<pdf.ObjId> = Set.new()
+    let stack: Vec<(pdf.ObjId, u64)> = [(first, 0)]
+    while stack.len() > 0 {
+        let .Ok((id, depth)) = try stack.pop() else { break }
+        if !(pdf.arena_get(doc.arena, id) is .Dict { .. }) || !seen.insert(id) { continue }
+        if marks.len() >= MAX_MARKS { fail .LimitExceeded { what: "bookmarks" } }
+        let mark = Mark { depth, title: [], page: 0, gen: 0, place: [], color: [], style: 0, closed: false, action: .None }
+        if lookup(data, mut doc, id, "Title")? is .Some(title) {
+            if pdf.arena_get(doc.arena, title) is .Str(s) { mark.title = span_bytes(data, doc, s).to_vec() }
+        }
+        if lookup(data, mut doc, id, "C")? is .Some(color) { mark.color = plain_items(data, mut doc, color, 0)? }
+        mark.style = int_of(data, mut doc, id, "F")?
+        mark.closed = int_of(data, mut doc, id, "Count")? < 0
+        read_target(data, mut doc, names, pages, id, mut mark)?
+        marks.push(move mark)
+        if lookup(data, mut doc, id, "Next")? is .Some(next) { stack.push((next, depth)) }
+        if lookup(data, mut doc, id, "First")? is .Some(child) { stack.push((child, depth + 1)) }
+    }
+    for i in 0..marks.len() {
+        // Says nothing without children.
+        if !has_children(marks, i) { marks[i].closed = false }
+    }
+    marks
+}
+
+priv fn has_children(marks: Vec<Mark>, i: u64) -> bool {
+    i + 1 < marks.len() && marks[i + 1].depth > marks[i].depth
+}
+
+priv fn read_target(data: [u8], mut doc: pdf.Doc, names: Names, pages: Vec<pdf.PageInfo>, id: pdf.ObjId, mut mark: Mark) fails { pdf.Error } {
+    let dest = lookup(data, mut doc, id, "Dest")?
+    if dest is .None {
+        let .Some(action) = lookup(data, mut doc, id, "A")? else { return }
+        let kind = lookup(data, mut doc, action, "S")?
+        let opens_page = if kind is .Some(s) { name_is(data, doc, s, "GoTo") } else { false }
+        if !opens_page {
+            mark.action = pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), id, "A")
+            return
+        }
+        dest = lookup(data, mut doc, action, "D")?
+    }
+    let .Some(from) = dest else { return }
+    let .Some(array) = explicit_dest(data, mut doc, names, from)? else { return }
+    let .Array { start, len } = pdf.arena_get(doc.arena, array) else { return }
+    if len == 0u32 { return }
+    match pdf.arena_get(doc.arena, doc.arena.items()[start.to_u64()]) {
+        .Ref { num, gen } => {
+            mark.page = num
+            mark.gen = gen
+        },
+        // Some programs write the position of the page instead of the page.
+        .Int(at) => if at >= 0 && at.to_u64() < pages.len() {
+            mark.page = pages[at.to_u64()].obj_num
+            mark.gen = pages[at.to_u64()].gen
+        },
+        _ => {},
+    }
+    if mark.page != 0u32 { mark.place = plain_items(data, mut doc, array, 1)? }
+}
+
+/// The bookmarks that go into the output, pointing to output pages, which are objects `low` to
+/// `high`. When pages were left out, so are bookmarks that lead to none of the pages that stay.
+pub fn keep_marks(move marks: Vec<Mark>, g: Graph, trimmed: bool, low: u32, high: u32) -> Vec<Mark> {
+    let keep: Vec<bool> = Vec.filled(marks.len(), !trimmed)
+    for i in 0..marks.len() {
+        let out = g.lookup(marks[i].page, marks[i].gen)
+        if out >= low && out <= high {
+            marks[i].page = out
+            marks[i].gen = 0
+            keep[i] = true
+        } else {
+            marks[i].page = 0
+            marks[i].gen = 0
+            marks[i].place = []
+        }
+    }
+    // Backwards, children come before their parent.
+    let wanted: Vec<bool> = []
+    for back in 0..marks.len() {
+        let i = marks.len() - 1 - back
+        let depth = marks[i].depth
+        if wanted.len() < depth + 2 { wanted.append_move(Vec.filled(depth + 2 - wanted.len(), false)) }
+        if wanted[depth + 1] { keep[i] = true }
+        wanted[depth + 1] = false
+        if keep[i] && depth > 0 { wanted[depth] = true }
+    }
+    let out: Vec<Mark> = []
+    let at: u64 = 0
+    for mark in move marks {
+        if keep[at] { out.push(move mark) }
+        at += 1
+    }
+    for i in 0..out.len() {
+        if !has_children(out, i) { out[i].closed = false }
+    }
+    out
+}
+
+/// Objects needed by the actions of the bookmarks.
+pub fn visit_marks(data: [u8], mut doc: pdf.Doc, mut g: Graph, marks: Vec<Mark>) fails { pdf.Error } {
+    for i in 0..marks.len() {
+        if marks[i].action is .Some(id) { visit(data, mut doc, mut g, id, 0)? }
+    }
+}
+
+priv struct Links {
+    /// Position in the whole list, one-based; 0 is the top of the tree or nothing.
+    priv parent: Vec<u64>,
+    priv prev: Vec<u64>,
+    priv next: Vec<u64>,
+    priv first: Vec<u64>,
+    priv last: Vec<u64>,
+    priv shown: Vec<u64>,
+}
+
+priv fn link(depths: Vec<u64>, closed: Vec<bool>) -> Links {
+    let n = depths.len() + 1
+    let l = Links {
+        parent: Vec.filled(n, 0), prev: Vec.filled(n, 0), next: Vec.filled(n, 0),
+        first: Vec.filled(n, 0), last: Vec.filled(n, 0), shown: Vec.filled(n, 0),
+    }
+    // The current item at each depth, with the top of the tree before them.
+    let path: Vec<u64> = [0]
+    for i in 0..depths.len() {
+        let me = i + 1
+        if path.len() > depths[i] + 1 { path.truncate(depths[i] + 1) }
+        let above = path[path.len() - 1]
+        l.parent[me] = above
+        l.prev[me] = l.last[above]
+        if l.last[above] == 0 { l.first[above] = me } else { l.next[l.last[above]] = me }
+        l.last[above] = me
+        path.push(me)
+    }
+    for back in 0..depths.len() {
+        let me = depths.len() - back
+        l.shown[l.parent[me]] += if closed[me - 1] { 1 } else { l.shown[me] + 1 }
+    }
+    l
+}
+
+priv fn write_link(mut buf: std.bytes.Bytes, key: str, top: u32, at: u64) {
+    buf.push_str(key)
+    buf.push_u64(top.to_u64() + at)
+    buf.push_str(" 0 R")
+}
+
+/// Writes the bookmarks of every source as one tree. Object `top` is its root and the items follow.
+pub fn write_outline(mut o: Output, shelf: Shelf, parts: Vec<Graph>, marks: Vec<Vec<Mark>>, n: Numbering, top: u32) fails { pdf.Error } {
+    let depths: Vec<u64> = []
+    let closed: Vec<bool> = []
+    for s in 0..marks.len() {
+        for i in 0..marks[s].len() {
+            depths.push(marks[s][i].depth)
+            closed.push(marks[s][i].closed)
+        }
+    }
+    let l = link(depths, closed)
+    begin_object(mut o, top)
+    o.buf.push_str("<</Type/Outlines")
+    write_link(mut o.buf, "/First ", top, l.first[0])
+    write_link(mut o.buf, "/Last ", top, l.last[0])
+    o.buf.push_str("/Count ")
+    o.buf.push_u64(l.shown[0])
+    o.buf.push_str(">>\nendobj\n")
+    let me: u64 = 0
+    for s in 0..marks.len() {
+        for i in 0..marks[s].len() {
+            me += 1
+            begin_object(mut o, top + me.to_u32())
+            o.buf.push_str("<</Title")
+            write_string(mut o.buf, marks[s][i].title.view_of())
+            write_link(mut o.buf, "/Parent ", top, l.parent[me])
+            if l.prev[me] != 0 { write_link(mut o.buf, "/Prev ", top, l.prev[me]) }
+            if l.next[me] != 0 { write_link(mut o.buf, "/Next ", top, l.next[me]) }
+            if l.first[me] != 0 {
+                write_link(mut o.buf, "/First ", top, l.first[me])
+                write_link(mut o.buf, "/Last ", top, l.last[me])
+                o.buf.push_str(if marks[s][i].closed { "/Count -" } else { "/Count " })
+                o.buf.push_u64(l.shown[me])
+            }
+            if marks[s][i].page != 0u32 {
+                o.buf.push_str("/Dest[")
+                o.buf.push_u64(marks[s][i].page.to_u64())
+                o.buf.push_str(" 0 R")
+                o.buf.push_bytes(marks[s][i].place.view_of())
+                o.buf.push_str("]")
+            }
+            if marks[s][i].color.len() > 0 {
+                o.buf.push_str("/C[")
+                o.buf.push_bytes(marks[s][i].color.view_of())
+                o.buf.push_str("]")
+            }
+            if marks[s][i].style != 0 {
+                o.buf.push_str("/F ")
+                o.buf.push_i64(marks[s][i].style)
+            }
+            if marks[s][i].action is .Some(id) {
+                o.buf.push_str("/A")
+                write_value(mut o.buf, shelf.files[s].view_of(), shelf.docs[s], parts[s], n, id, 1)?
+            }
+            o.buf.push_str(">>\nendobj\n")
+            check_size(o.buf)?
+        }
+    }
+}
+
+/// Bookmark `x`, as planned, must be what was read back as `y`. Actions are compared by the caller.
+pub fn compare_marks(x: Mark, y: Mark) fails { Mismatch } {
+    if x.depth != y.depth || x.style != y.style || x.closed != y.closed { fail Mismatch.Value }
+    if x.page != y.page || x.gen != y.gen { fail Mismatch.Identity }
+    if !std.bytes.eq(x.title.view_of(), y.title.view_of()) { fail Mismatch.Value }
+    if !std.bytes.eq(x.place.view_of(), y.place.view_of()) { fail Mismatch.Value }
+    if !std.bytes.eq(x.color.view_of(), y.color.view_of()) { fail Mismatch.Value }
+}
+
+pub fn Mark.action_of(mark: Mark) -> Option<pdf.ObjId> { mark.action }
