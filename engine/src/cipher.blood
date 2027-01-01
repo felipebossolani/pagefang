@@ -1,0 +1,207 @@
+/// AES in CBC mode and RC4, which the standard library does not offer. Only PDF decryption uses them.
+namespace pagefang
+
+priv const BLOCK: u64 = 16
+
+pub struct AesTables {
+    priv sbox: Vec<u8>,
+    priv inverse: Vec<u8>,
+    /// One column of a whole round, for each byte value. The other columns are rotations of it.
+    priv forward: Vec<u32>,
+    priv backward: Vec<u32>,
+}
+
+pub struct AesKey {
+    /// Four words for each round, in the order they are used.
+    priv words: Vec<u32>,
+}
+
+@overflow(wrap)
+priv fn double(x: u8) -> u8 {
+    let high: u8 = if x >= 128u8 { 27 } else { 0 }
+    ((x & 127u8) << 1) ^ high
+}
+
+priv fn word(a: u8, b: u8, c: u8, d: u8) -> u32 {
+    (a.to_u32() << 24) | (b.to_u32() << 16) | (c.to_u32() << 8) | d.to_u32()
+}
+
+priv fn rotate8(x: u8, by: u32) -> u8 {
+    let wide = x.to_u32()
+    (((wide << by) | (wide >> (8u32 - by))) & 255u32).to_u8()
+}
+
+pub fn AesTables.new() -> AesTables {
+    let t = AesTables { sbox: Vec.filled(256, 99u8), inverse: Vec.filled(256, 0u8), forward: Vec.filled(256, 0u32), backward: Vec.filled(256, 0u32) }
+    // `p` walks through every byte but zero by multiplying by 3, and `q` is its inverse.
+    let p: u8 = 1
+    let q: u8 = 1
+    for _ in 0..255 {
+        p = p ^ double(p)
+        q = q ^ ((q & 127u8) << 1)
+        q = q ^ ((q & 63u8) << 2)
+        q = q ^ ((q & 15u8) << 4)
+        if q >= 128u8 { q = q ^ 9u8 }
+        t.sbox[p.to_u64()] = q ^ rotate8(q, 1) ^ rotate8(q, 2) ^ rotate8(q, 3) ^ rotate8(q, 4) ^ 99u8
+    }
+    for i in 0..256 { t.inverse[t.sbox[i].to_u64()] = i.to_u8() }
+    for i in 0..256 {
+        let s = t.sbox[i]
+        t.forward[i] = word(double(s), s, s, double(s) ^ s)
+        let one = t.inverse[i]
+        let two = double(one)
+        let four = double(two)
+        let eight = double(four)
+        t.backward[i] = word(eight ^ four ^ two, eight ^ one, eight ^ four ^ one, eight ^ two ^ one)
+    }
+    t
+}
+
+@inline(always)
+priv fn byte_of(w: u32, shift: u32) -> u64 { ((w >> shift) & 255u32).to_u64() }
+
+@inline(always)
+priv fn mix(table: [u32], a: u32, b: u32, c: u32, d: u32) -> u32 {
+    table[byte_of(a, 24)] ^ table[byte_of(b, 16)].rotate_right(8) ^ table[byte_of(c, 8)].rotate_right(16) ^ table[byte_of(d, 0)].rotate_right(24)
+}
+
+@inline(always)
+priv fn substitute(table: [u8], a: u32, b: u32, c: u32, d: u32) -> u32 {
+    word(table[byte_of(a, 24)], table[byte_of(b, 16)], table[byte_of(c, 8)], table[byte_of(d, 0)])
+}
+
+/// `key` has 16 or 32 bytes.
+pub fn AesTables.encryption_key(t: AesTables, key: [u8]) -> AesKey {
+    let n = key.len() / 4
+    let words: Vec<u32> = []
+    for i in 0..n { words.push(std.bytes.load_u32_be(key, i * 4)) }
+    let round: u8 = 1
+    for i in n..((n + 7) * 4) {
+        let last = words[i - 1]
+        if i % n == 0 {
+            last = last.rotate_left(8)
+            last = substitute(t.sbox.view_of(), last, last, last, last) ^ (round.to_u32() << 24)
+            round = double(round)
+        } else if n > 6 && i % n == 4 {
+            last = substitute(t.sbox.view_of(), last, last, last, last)
+        }
+        words.push(words[i - n] ^ last)
+    }
+    AesKey { words }
+}
+
+pub fn AesTables.decryption_key(t: AesTables, key: [u8]) -> AesKey {
+    let forward = t.encryption_key(key)
+    let rounds = forward.words.len() / 4
+    let words: Vec<u32> = []
+    for r in 0..rounds {
+        for c in 0..4 {
+            let w = forward.words[(rounds - 1 - r) * 4 + c]
+            if r > 0 && r + 1 < rounds {
+                let s = substitute(t.sbox.view_of(), w, w, w, w)
+                w = mix(t.backward.view_of(), s, s, s, s)
+            }
+            words.push(w)
+        }
+    }
+    AesKey { words }
+}
+
+/// No padding is added: `plain` has whole blocks.
+pub fn AesTables.encrypt(t: AesTables, k: AesKey, iv: [u8], plain: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(plain.len())
+    let table = t.forward.view_of()
+    let sbox = t.sbox.view_of()
+    let keys = k.words.view_of()
+    let a = std.bytes.load_u32_be(iv, 0)
+    let b = std.bytes.load_u32_be(iv, 4)
+    let c = std.bytes.load_u32_be(iv, 8)
+    let d = std.bytes.load_u32_be(iv, 12)
+    for i in 0..(plain.len() / BLOCK) {
+        let at = i * BLOCK
+        a = a ^ std.bytes.load_u32_be(plain, at) ^ keys[0]
+        b = b ^ std.bytes.load_u32_be(plain, at + 4) ^ keys[1]
+        c = c ^ std.bytes.load_u32_be(plain, at + 8) ^ keys[2]
+        d = d ^ std.bytes.load_u32_be(plain, at + 12) ^ keys[3]
+        let r: u64 = 4
+        while r + 4 < keys.len() {
+            let (w, x, y, z) = (mix(table, a, b, c, d), mix(table, b, c, d, a), mix(table, c, d, a, b), mix(table, d, a, b, c))
+            a = w ^ keys[r]
+            b = x ^ keys[r + 1]
+            c = y ^ keys[r + 2]
+            d = z ^ keys[r + 3]
+            r += 4
+        }
+        let (w, x, y, z) = (substitute(sbox, a, b, c, d), substitute(sbox, b, c, d, a), substitute(sbox, c, d, a, b), substitute(sbox, d, a, b, c))
+        a = w ^ keys[r]
+        b = x ^ keys[r + 1]
+        c = y ^ keys[r + 2]
+        d = z ^ keys[r + 3]
+        out.push_u32_be(a)
+        out.push_u32_be(b)
+        out.push_u32_be(c)
+        out.push_u32_be(d)
+    }
+    out.into_vec()
+}
+
+/// Padding is not removed: `coded` has whole blocks.
+pub fn AesTables.decrypt(t: AesTables, k: AesKey, iv: [u8], coded: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(coded.len())
+    let table = t.backward.view_of()
+    let inverse = t.inverse.view_of()
+    let keys = k.words.view_of()
+    let (p, q, s, u) = (std.bytes.load_u32_be(iv, 0), std.bytes.load_u32_be(iv, 4), std.bytes.load_u32_be(iv, 8), std.bytes.load_u32_be(iv, 12))
+    for i in 0..(coded.len() / BLOCK) {
+        let at = i * BLOCK
+        let (e, f, g, h) = (std.bytes.load_u32_be(coded, at), std.bytes.load_u32_be(coded, at + 4), std.bytes.load_u32_be(coded, at + 8), std.bytes.load_u32_be(coded, at + 12))
+        let a = e ^ keys[0]
+        let b = f ^ keys[1]
+        let c = g ^ keys[2]
+        let d = h ^ keys[3]
+        let r: u64 = 4
+        while r + 4 < keys.len() {
+            let (w, x, y, z) = (mix(table, a, d, c, b), mix(table, b, a, d, c), mix(table, c, b, a, d), mix(table, d, c, b, a))
+            a = w ^ keys[r]
+            b = x ^ keys[r + 1]
+            c = y ^ keys[r + 2]
+            d = z ^ keys[r + 3]
+            r += 4
+        }
+        out.push_u32_be(substitute(inverse, a, d, c, b) ^ keys[r] ^ p)
+        out.push_u32_be(substitute(inverse, b, a, d, c) ^ keys[r + 1] ^ q)
+        out.push_u32_be(substitute(inverse, c, b, a, d) ^ keys[r + 2] ^ s)
+        out.push_u32_be(substitute(inverse, d, c, b, a) ^ keys[r + 3] ^ u)
+        p = e
+        q = f
+        s = g
+        u = h
+    }
+    out.into_vec()
+}
+
+/// The same operation encrypts and decrypts.
+pub fn rc4(key: [u8], text: [u8]) -> Vec<u8> {
+    let s: Vec<u8> = Vec.filled(256, 0u8)
+    for i in 0..256 { s[i] = i.to_u8() }
+    let j: u64 = 0
+    for i in 0..256 {
+        j = (j + s[i].to_u64() + key[i % key.len()].to_u64()) & 255
+        let kept = s[i]
+        s[i] = s[j]
+        s[j] = kept
+    }
+    let out = text.to_vec()
+    let i: u64 = 0
+    j = 0
+    for at in 0..out.len() {
+        i = (i + 1) & 255
+        let x = s[i]
+        j = (j + x.to_u64()) & 255
+        let y = s[j]
+        s[i] = y
+        s[j] = x
+        out[at] = out[at] ^ s[(x.to_u64() + y.to_u64()) & 255]
+    }
+    out
+}

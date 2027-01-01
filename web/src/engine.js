@@ -77,6 +77,14 @@ export class Engine {
     });
   }
 
+  /** Writes a protected document that opens without a password as one without protection. */
+  unlock(input) {
+    return this.#session(input, (handle) => {
+      this.#check(this.x.pagefang_unlock(handle));
+      return this.#pull(handle);
+    });
+  }
+
   /** Reads the document without changing it. */
   inspect(input) {
     return this.#session(input, (handle) => this.#open(handle));

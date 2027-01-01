@@ -66,6 +66,16 @@ priv fn Graph.slot(g: Graph, num: u32, gen: u16) -> u32 {
     if slot.gen == gen { slot.out } else { 0 }
 }
 
+/// Source number and generation of each object in `objs`.
+pub fn Graph.sources(g: Graph) -> Vec<(u32, u16)> {
+    let out: Vec<(u32, u16)> = Vec.filled(g.objs.len(), (0u32, 0u16))
+    for i in 0..g.slots.len() {
+        let slot = g.slots[i]
+        if slot.out > g.first && slot.out < GONE { out[(slot.out - g.first).to_u64() - 1] = (i.to_u32(), slot.gen) }
+    }
+    out
+}
+
 /// True when the object was left out on purpose.
 pub fn Graph.is_gone(g: Graph, num: u32, gen: u16) -> bool {
     g.slot(num, gen) >= GONE

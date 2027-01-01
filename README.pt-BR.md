@@ -24,7 +24,7 @@ Antes se chamava PDFang.
 - Texto, vetores e fontes nunca viram imagem. Formulários, marcadores, links, anexos e tags continuam no arquivo.
 - Quando algo não pode ir junto ao juntar ou dividir, como anexos e formulários, a página avisa antes de começar.
 - Antes de oferecer o download, ele relê o arquivo novo, compara com o original e desenha algumas páginas dos dois. Se algo não bater, não há download.
-- Arquivos assinados exigem sua confirmação. Protegidos e danificados são recusados, com o motivo.
+- Arquivos assinados ou com restrições exigem sua confirmação. Os que pedem senha e os danificados são recusados, com o motivo.
 - O próprio navegador impede a página e seus processos auxiliares de buscar ou enviar dados a qualquer outro servidor; essa regra não cobre links em que você clica, extensões do navegador nem WebRTC.
 - Sem envio, conta, cookies, anúncios ou analytics. Em inglês, português e espanhol.
 
@@ -43,8 +43,8 @@ Você precisa de Node.js 22 ou mais novo, clang 16 ou mais novo, wasm-ld e **Blo
 
 ## Números
 
-- Motor: 302 KB com gzip, sem imports de WASM.
-- Dos 2.616 arquivos do corpus veraPDF, 2.607 passaram em todas as forças e 9 foram recusados com motivo (protegidos, danificados ou que não são PDF).
+- Motor: 331 KB com gzip, sem imports de WASM.
+- Dos 2.616 arquivos do corpus veraPDF, 2.610 passaram em todas as forças e 6 foram recusados com motivo (danificados ou que não são PDF).
 
 Mais em [suporte a PDF](docs/pdf-support.md), [medições](docs/benchmarks.md) e [decisões](docs/decisions.md), em inglês.
 

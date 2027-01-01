@@ -15,6 +15,12 @@ const withPhoto = simple({
 }).bytes;
 const fixtures = Object.fromEntries((await makeFixtures()).map(({ name, bytes }) => [name, bytes]));
 
+/** Opens without a password, but does not allow changes. */
+const lockedScan = () => withTempDir(async (dir) => {
+  await run("qpdf", [await writeTemp(dir, "x.pdf", withPhoto), "--encrypt", "", "owner", "256", "--modify=none", "--", `${dir}/locked.pdf`]);
+  return readFile(`${dir}/locked.pdf`);
+});
+
 guardPrivacy();
 
 for (const strength of ["Nibble", "Bite", "Drain"]) {
@@ -44,9 +50,29 @@ test("Should_KeepTheOriginal_When_SignedAndNotConfirmed", async ({ page }) => {
   await expect(page.locator("#view-options")).toBeVisible();
 });
 
+test("Should_AskFirst_When_FileHasRestrictions", async ({ page }) => {
+  const locked = await lockedScan();
+  await page.setInputFiles("#file", pdf(locked, "locked.pdf"));
+  await expect(page.locator("#losses")).toContainText("the restrictions set by whoever made it");
+  await page.getByRole("button", { name: "Shrink", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("This PDF has restrictions");
+  await expect(page.getByRole("button", { name: "Keep the original" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#view-options")).toBeVisible();
+  await page.getByRole("button", { name: "Shrink", exact: true }).click();
+  await page.getByRole("button", { name: "I am allowed, continue" }).click();
+  await expect(page.locator("#left-out")).toContainText("the restrictions");
+  const waiting = page.waitForEvent("download");
+  await page.locator("#download").click();
+  const bytes = await readFile(await (await waiting).path());
+  expect(bytes.length).toBeLessThan(locked.length);
+  expect(bytes.includes("/Encrypt")).toBe(false);
+  await withTempDir(async (dir) => expect(await qpdfCheck(await writeTemp(dir, "x.pdf", bytes))).toBe(""));
+});
+
 test("Should_ExplainWhy_When_FileCannotBeOpened", async ({ page }) => {
   await page.setInputFiles("#file", pdf(fixtures["encrypted-user"]));
-  await expect(page.getByRole("alert")).toContainText("protected");
+  await expect(page.getByRole("alert")).toContainText("asks for a password");
   await page.getByRole("button", { name: "Choose another file" }).click();
   await page.setInputFiles("#file", pdf(Buffer.from("hello")));
   await expect(page.getByRole("alert")).toContainText("does not look like a PDF");

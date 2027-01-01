@@ -2,6 +2,10 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
+## 0.4.0 (2027-01-01)
+
+- Opens PDFs that need no password but have restrictions, such as no editing. It warns first, because the new file will not have those restrictions. PDFs that ask for a password are still refused.
+
 ## 0.3.0 (2027-01-01)
 
 - Shrink can fit a limit: type the largest size allowed and it uses the gentlest strength that gets there. If the pages would become hard to read, it says so and stops before that.

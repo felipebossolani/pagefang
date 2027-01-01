@@ -31,6 +31,7 @@ const ENGINE_ERRORS = {
 // The open files ({ items: [{ file, report, range, photo }], tool }) and the running job. Replaced as
 // a whole when other files are opened. An item made from a photo keeps the original as `photo`. When
 // only photos are open, `photos` lists them and `items` holds one document with a page for each.
+// An item that was protected keeps the original as `locked`, and `file` is the same without protection.
 let current = null;
 // Height of the page stack in pixels before anything is removed.
 const FULL_STACK = 44;
@@ -139,8 +140,9 @@ async function inspectFiles(files, signal) {
   const problems = [];
   for (const file of files) {
     try {
-      const { report, made } = await runJob({ type: "inspect", file }, { signal });
-      items.push(made
+      const { report, made, locked } = await runJob({ type: "inspect", file }, { signal });
+      if (locked) items.push({ file: new File([made], file.name, { type: "application/pdf" }), report, range: "", locked: file });
+      else items.push(made
         ? { file: new File([made], photoName(file.name), { type: "application/pdf" }), report, range: "", photo: file }
         : { file, report, range: "" });
     } catch (error) {
@@ -255,6 +257,11 @@ function chooseTool(tool) {
 }
 
 const listOf = (keys) => new Intl.ListFormat(currentLanguage()).format(keys.map((key) => t(key)));
+/** What the person chose. Sizes and comparisons always use it. */
+const original = ({ file, locked }) => locked ?? file;
+const hasLocked = () => current.items.some(({ locked }) => locked);
+/** Everything that will not reach the output, as text keys. */
+const lossKeys = () => [...lossesOf(current.tool, allFlags(), isTrimmed()), ...(hasLocked() ? ["loss.limits"] : [])];
 const allFlags = () => current.items.reduce((flags, { report }) => flags | report.flags, 0);
 /** True when some page of the open files will not be in the output. */
 const isTrimmed = () => ({
@@ -273,7 +280,7 @@ function describeOptions() {
     ? t("merge.count", { files: number(items.length) })
     : current.photos?.length > 1 ? t("photos.count", { photos: number(current.photos.length) }) : (current.photos?.[0].photo ?? file).name;
   const pages = items.reduce((sum, item) => sum + item.report.pages, 0);
-  const bytes = items.reduce((sum, item) => sum + item.file.size, 0);
+  const bytes = items.reduce((sum, item) => sum + original(item).size, 0);
   $("file-info").textContent = t(pages === 1 ? "file.info.one" : "file.info", { size: size(bytes), pages: number(pages) });
   for (const input of document.querySelectorAll("input[name=tool]")) input.disabled = several && input.value !== "merge";
   $("tools-one").hidden = !several;
@@ -283,7 +290,7 @@ function describeOptions() {
   $("notice-pdfa").hidden = !(allFlags() & Feature.PDFA);
   $("start").textContent = t(`action.${tool}`);
   $("start").disabled = tool === "organize" && !organizer.list?.changed;
-  const losses = lossesOf(tool, allFlags(), isTrimmed());
+  const losses = lossKeys();
   $("losses").hidden = losses.length === 0 || (tool === "merge" && !several);
   $("losses").textContent = losses.length ? t("loss.title", { list: listOf(losses) }) : "";
   $("deleted").hidden = !(tool === "organize" && organizer.list?.trimmed);
@@ -294,8 +301,9 @@ function relabel() {
   if (["organize", "photos"].includes(current?.tool)) organizer.refresh();
 }
 
-function confirmSigned() {
-  const dialog = $("signed");
+/** `id` is "signed" or "locked". True when the person chose to go on. */
+function confirmWith(id) {
+  const dialog = $(id);
   // Closing with Escape must mean "keep the original".
   dialog.returnValue = "keep";
   dialog.showModal();
@@ -315,7 +323,7 @@ const wrongPages = (input, { file, report }) => refuseInput(input, t("pages.inva
 
 /** The limit typed for a tool, in bytes. Null, with a message on the page, when there is nothing to do with it. */
 function limitFor(tool) {
-  const [{ file }] = current.items;
+  const file = original(current.items[0]);
   const input = $(`${tool}-limit`);
   input.removeAttribute("aria-invalid");
   $("add-problem").textContent = "";
@@ -365,7 +373,9 @@ async function start() {
   const work = isShrink() ? null : plan();
   if (limit === null || (!isShrink() && !work)) return;
   const allowSigned = Boolean(allFlags() & Feature.SIGNATURE);
-  if (allowSigned && !(await confirmSigned())) return;
+  if (hasLocked() && !(await confirmWith("locked"))) return;
+  if (current !== mine) return;
+  if (allowSigned && !(await confirmWith("signed"))) return;
   if (current !== mine) return;
   await (work ? startPages(mine, work, allowSigned) : startShrink(mine, allowSigned, Number(strength), limit));
 }
@@ -408,7 +418,7 @@ async function startPages(mine, { outputs, keep, limit }, allowSigned) {
   const { tool, items } = mine;
   const flags = allFlags();
   const trimmed = isTrimmed();
-  const losses = lossesOf(tool, flags, trimmed);
+  const losses = lossKeys();
   const abort = (mine.abort = new AbortController());
   announce("");
   let done = 0;
@@ -462,7 +472,7 @@ async function checkPages(mine, built, outputs, signal) {
     for (const { source, page, turn, output, number: position } of sample) {
       signal.throwIfAborted();
       pairs.push({
-        before: await preview(`source ${source}`, mine.items[source].file),
+        before: await preview(`source ${source}`, original(mine.items[source])),
         from: page + 1,
         turn,
         after: await preview(`output ${output}`, new Blob([built[output].bytes])),
@@ -581,6 +591,7 @@ async function shrinkOnce(file, strength, label, allowSigned, signal) {
 /** With a `limit` in bytes, `strength` is ignored and the gentlest one that fits is used. */
 async function startShrink(mine, allowSigned, strength, limit) {
   const [{ file }] = mine.items;
+  const before = original(mine.items[0]).size;
   const abort = (mine.abort = new AbortController());
   announce("");
   show("work", $("work-title"));
@@ -588,7 +599,7 @@ async function startShrink(mine, allowSigned, strength, limit) {
     const made = [];
     for (const [name, level] of limit ? GENTLEST_FIRST : [[null, strength]]) {
       const attempt = await shrinkOnce(file, level, name && `strength.${name}`, allowSigned, abort.signal);
-      if (attempt.blob) made.push({ ...attempt, bytes: null });
+      if (attempt.blob?.size < before) made.push({ ...attempt, bytes: null });
       if (attempt.blob?.size <= limit) break;
     }
     if (made.length === 0) return showLean(limit);
@@ -618,7 +629,7 @@ async function check(mine, blob, { report, tally }, strength, signal) {
   mine.after?.destroy();
   mine.before = mine.after = null;
   try {
-    mine.before = await openPreview(mine.items[0].file);
+    mine.before = await openPreview(original(mine.items[0]));
     mine.after = await openPreview(blob);
   } catch {
     throw new CheckError("error.preview");
@@ -653,12 +664,14 @@ function showLean(limit) {
 }
 
 async function showResult({ blob, report, tally, label }, pages, limit) {
-  const [{ file }] = current.items;
+  const file = original(current.items[0]);
+  const losses = lossKeys();
   setThickness(blob.size / file.size);
   offer(blob, outputName(file.name, "pagefang"));
   current.sizes = { before: file.size, after: blob.size };
   $("evidence").hidden = $("download").hidden = $("comparison").hidden = $("share-open").hidden = false;
-  $("left-out").hidden = $("shrink-next").hidden = true;
+  $("shrink-next").hidden = true;
+  $("left-out").hidden = losses.length === 0;
   const fits = blob.size <= limit;
   $("result-limit").hidden = !limit || fits;
   $("compare-page").replaceChildren(...pages.map((page) => new Option(String(page), String(page))));
@@ -683,6 +696,7 @@ async function showResult({ blob, report, tally, label }, pages, limit) {
     $("check-visual").textContent = pages.length === report.pages
       ? t("checks.visual.all")
       : t("checks.visual", { pages: pages.map((page) => number(page)).join(", ") });
+    $("left-out").textContent = losses.length ? t("loss.done", { list: listOf(losses) }) : "";
   });
   show("result", $("result-title"));
   await drawComparison();
@@ -790,7 +804,7 @@ addEventListener("dragleave", (event) => {
 addEventListener("drop", (event) => {
   event.preventDefault();
   document.body.classList.remove("dragging");
-  if (!$("signed").open) pick(event.dataTransfer.files);
+  if (!$("signed").open && !$("locked").open) pick(event.dataTransfer.files);
 });
 
 await switchLanguage(preferredLanguage());

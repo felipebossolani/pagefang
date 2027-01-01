@@ -49,7 +49,7 @@ async function judgePages(name) {
   let picks;
   try {
     const engine = await Engine.load(module);
-    result = engine.combine(pagesMode === "merge" ? [cover, bytes] : [bytes], ({ reports, assemble }) => {
+    result = engine.combine(pagesMode === "merge" ? [cover, await readable(bytes)] : [await readable(bytes)], ({ reports, assemble }) => {
       const all = Array.from({ length: reports.at(-1).pages }, (_, page) => page);
       picks = { organize: all.toReversed(), split: all.slice(-1), merge: all }[pagesMode];
       const own = picks.map((page) => ({ source: reports.length - 1, page }));
@@ -85,13 +85,23 @@ async function judgePages(name) {
   });
 }
 
+/** The bytes the tools work with: protected files that need no password are opened first, as on the page. */
+async function readable(bytes) {
+  try {
+    (await Engine.load(module)).inspect(bytes);
+  } catch (error) {
+    if (error instanceof EngineError && error.status === Status.ENCRYPTED) return (await Engine.load(module)).unlock(bytes);
+  }
+  return bytes;
+}
+
 async function judge(name) {
   if (pagesMode) return judgePages(name);
   const bytes = await readFile(path.join(corpus, name));
   let result;
   try {
     const engine = await Engine.load(module);
-    result = strength === undefined ? engine.roundTrip(bytes) : engine.shrink(bytes, strength, { allowSigned: true });
+    result = strength === undefined ? engine.roundTrip(await readable(bytes)) : engine.shrink(await readable(bytes), strength, { allowSigned: true });
     if (result.bytes === null) return { name, outcome: "LEAN" };
   } catch (error) {
     if (!(error instanceof EngineError)) return { name, outcome: "TRAP", detail: error.message };

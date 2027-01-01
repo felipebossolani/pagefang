@@ -1,10 +1,26 @@
 // Runs one engine job and is then thrown away, so a crash or a cancel frees everything.
-import { Engine, EngineError, isPhoto } from "./engine.js";
+import { Engine, EngineError, Status, isPhoto } from "./engine.js";
 import { fitParts } from "./pages.js";
 import { crc32 } from "./zip.js";
 
 // Posting every tiny step would only slow the job down.
 const PROGRESS_INTERVAL_MS = 50;
+
+function fromPhoto(engine, input) {
+  const made = engine.photo(input);
+  return { made, report: engine.inspect(made), locked: false };
+}
+
+/** A protected PDF that opens without a password becomes one without protection. */
+function fromPdf(engine, input) {
+  try {
+    return { made: null, report: engine.inspect(input), locked: false };
+  } catch (error) {
+    if (!(error instanceof EngineError) || error.status !== Status.ENCRYPTED) throw error;
+  }
+  const made = engine.unlock(input);
+  return { made, report: engine.inspect(made), locked: true };
+}
 
 self.onmessage = async ({ data: { type, file, files, strength, allowSigned, outputs, keep, limit } }) => {
   try {
@@ -16,8 +32,8 @@ self.onmessage = async ({ data: { type, file, files, strength, allowSigned, outp
     const [input, ...others] = buffers.map((buffer) => new Uint8Array(buffer));
     if (type === "inspect") {
       // A photo becomes a PDF right away, so every tool can work with it.
-      const made = isPhoto(input) ? engine.photo(input) : null;
-      self.postMessage({ type: "done", result: { report: engine.inspect(made ?? input), made } }, made ? [made.buffer] : []);
+      const { made, report, locked } = isPhoto(input) ? fromPhoto(engine, input) : fromPdf(engine, input);
+      self.postMessage({ type: "done", result: { report, made, locked } }, made ? [made.buffer] : []);
       return;
     }
     if (type === "fit") {

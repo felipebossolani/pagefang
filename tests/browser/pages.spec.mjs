@@ -55,10 +55,19 @@ test("Should_SayWhatIsLeftOut_When_MergingARichDocument", async ({ page }) => {
 
 test("Should_KeepTheGoodFiles_When_OneCannotBeOpened", async ({ page }) => {
   await page.setInputFiles("#file", [pdf(report(1), "a.pdf"), pdf(fixtures["encrypted-user"], "<b>locked</b>.pdf")]);
-  await expect(page.locator("#add-problem")).toHaveText(/^<b>locked<\/b>\.pdf: This PDF is protected/);
+  await expect(page.locator("#add-problem")).toHaveText(/^<b>locked<\/b>\.pdf: This PDF asks for a password/);
   await expect(page.locator("#merge-list li")).toHaveCount(1);
   await page.getByRole("button", { name: "Merge", exact: true }).click();
   await expect(page.locator("#add-problem")).toHaveText("Add at least one more file to merge.");
+});
+
+test("Should_MergeFilesWithRestrictions_When_Confirmed", async ({ page }) => {
+  await page.setInputFiles("#file", [pdf(report(1), "a.pdf"), pdf(fixtures["encrypted-owner"], "b.pdf")]);
+  await expect(page.locator("#losses")).toContainText("the restrictions");
+  await page.getByRole("button", { name: "Merge", exact: true }).click();
+  await page.getByRole("button", { name: "I am allowed, continue" }).click();
+  await expect(page.locator("#result-title")).toHaveText("4 pages");
+  await expect(page.locator("#left-out")).toContainText("the restrictions");
 });
 
 test("Should_ExtractPages_When_SplittingByRanges", async ({ page }) => {

@@ -1,0 +1,484 @@
+/// Opens documents that are encrypted but ask for no password, and writes them without encryption.
+///
+/// The `pdf` package refuses any trailer with /Encrypt. So the key is renamed in the input first, the
+/// object streams are decrypted in place, and only then the document is read as any other. Strings and
+/// the other streams are decrypted while the document is written again.
+namespace pagefang
+
+priv const MARK: str = "/Encrypt"
+/// The same key with another last letter, which means nothing to the parser.
+priv const RENAMED: str = "EncrypT"
+/// Farthest distance between the start of an object and the word ObjStm in its dictionary.
+priv const MAX_HEADER: u64 = 4096
+priv const END: str = "\nendstream\nendobj"
+
+@derive(Copy, Eq)
+priv enum Method {
+    Plain,
+    Rc4,
+    Aes,
+}
+
+priv struct Cipher {
+    priv key: Vec<u8>,
+    priv strings: Method,
+    priv streams: Method,
+    priv plain_metadata: bool,
+    /// Revision 5 and later use one key for everything.
+    priv single_key: bool,
+    priv tables: AesTables,
+}
+
+/// Returns None when the document asks for a password. `data` is changed and is of no use afterwards.
+pub fn unlock(mut data: Vec<u8>) -> Option<Vec<u8>> fails { pdf.Error, Mismatch } {
+    hide_encryption(mut data)
+    let first = pdf.parse_doc(data.view_of())?
+    let .Some(cipher) = read_cipher(data.view_of(), mut first)? else { return .None }
+    let containers = find_containers(data.view_of())
+    for i in 0..containers.len() { open_container(mut data, mut first, cipher, containers[i])? }
+
+    // Read again, because the first reading may have seen object streams that were still encrypted.
+    let doc = pdf.parse_doc(data.view_of())?
+    let g = build_graph(data.view_of(), mut doc)?
+    let out = write_open(data.view_of(), mut doc, g, cipher)?
+    let count = g.objs.len()
+    let layout = source_layout(doc)
+
+    let after = pdf.parse_doc(out.view_of())?
+    let after_graph = build_graph(out.view_of(), mut after)?
+    if after_graph.objs.len() != count { fail Mismatch.Count }
+    let report = inspect(out.view_of(), mut after, after_graph)?
+    let plan = Plan.unchanged(after_graph)
+    .Some(write_verified(out.view_of(), mut after, after_graph, plan, layout, report)?)
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn skip_spaces(data: [u8], from: u64) -> u64 {
+    let at = from
+    while at < data.len() && is_space(data[at]) { at += 1 }
+    at
+}
+
+priv fn skip_digits(data: [u8], from: u64) -> u64 {
+    let at = from
+    while at < data.len() && is_digit(data[at]) { at += 1 }
+    at
+}
+
+/// End of the reference `12 0 R` that starts at `from`, or `from` when there is none.
+priv fn skip_reference(data: [u8], from: u64) -> u64 {
+    let a = skip_digits(data, from)
+    let b = skip_spaces(data, a)
+    let c = skip_digits(data, b)
+    let d = skip_spaces(data, c)
+    if a == from || b == a || c == b || d == c || d >= data.len() || data[d] != 'R' { return from }
+    d + 1
+}
+
+/// Renames the key only where a trailer would have it: before a reference or a dictionary.
+priv fn hide_encryption(mut data: Vec<u8>) {
+    let at: u64 = 0
+    while at < data.len() {
+        at = std.bytes.find(data.view_of(), at, data.len(), MARK)
+        if at >= data.len() { return }
+        let after = at + MARK.len()
+        let value = skip_spaces(data.view_of(), after)
+        let is_dict = value + 1 < data.len() && data[value] == '<' && data[value + 1] == '<'
+        if is_dict || (value > after && skip_reference(data.view_of(), value) > value) { data[after - 1] = 'T' }
+        at = after
+    }
+}
+
+priv fn bytes_at(data: [u8], mut doc: pdf.Doc, dict: pdf.ObjId, key: str) -> Vec<u8> fails { pdf.Error } {
+    if lookup(data, mut doc, dict, key)? is .Some(id) {
+        if pdf.arena_get(doc.arena, id) is .Str(s) { return span_bytes(data, doc, s).to_vec() }
+    }
+    []
+}
+
+priv fn int_at(data: [u8], mut doc: pdf.Doc, dict: pdf.ObjId, key: str, missing: i64) -> i64 fails { pdf.Error } {
+    if lookup(data, mut doc, dict, key)? is .Some(id) {
+        if pdf.arena_get(doc.arena, id) is .Int(v) { return v }
+    }
+    missing
+}
+
+/// Trailer dictionaries are in the arena, the current one first.
+priv fn find_encryption(data: [u8], mut doc: pdf.Doc) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let found: Option<pdf.ObjId> = .None
+    for i in 0..doc.arena.entries().len() {
+        let entry = doc.arena.entries()[i]
+        if key_is(data, doc, entry.key, RENAMED) { found = .Some(entry.val); break }
+    }
+    let .Some(raw) = found else { return .None }
+    .Some(pdf.resolve_obj(data, mut doc, raw)?)
+}
+
+priv fn method_of(data: [u8], mut doc: pdf.Doc, dict: pdf.ObjId, which: str) -> Method fails { pdf.Error } {
+    let .Some(name) = lookup(data, mut doc, dict, which)? else { return .Plain }
+    if name_is(data, doc, name, "Identity") { return .Plain }
+    let .Name(span) = pdf.arena_get(doc.arena, name) else { fail .Unsupported { what: "crypt filter" } }
+    let .Some(filters) = lookup(data, mut doc, dict, "CF")? else { fail .Unsupported { what: "crypt filter" } }
+    let .Dict { start, len } = pdf.arena_get(doc.arena, filters) else { fail .Unsupported { what: "crypt filter" } }
+    for i in 0..len.to_u64() {
+        let entry = doc.arena.entries()[start.to_u64() + i]
+        if !std.bytes.eq(span_bytes(data, doc, entry.key), span_bytes(data, doc, span)) { continue }
+        let filter = pdf.resolve_obj(data, mut doc, entry.val)?
+        let .Some(kind) = lookup(data, mut doc, filter, "CFM")? else { return .Plain }
+        if name_is(data, doc, kind, "V2") { return .Rc4 }
+        if name_is(data, doc, kind, "AESV2") || name_is(data, doc, kind, "AESV3") { return .Aes }
+        if name_is(data, doc, kind, "None") { return .Plain }
+    }
+    fail .Unsupported { what: "crypt filter" }
+}
+
+/// None when the empty password does not open the document.
+priv fn read_cipher(data: [u8], mut doc: pdf.Doc) -> Option<Cipher> fails { pdf.Error } {
+    let .Some(dict) = find_encryption(data, mut doc)? else { return .None }
+    let .Some(handler) = lookup(data, mut doc, dict, "Filter")? else { return .None }
+    if !name_is(data, doc, handler, "Standard") { return .None }
+    let version = int_at(data, mut doc, dict, "V", 0)?
+    let revision = int_at(data, mut doc, dict, "R", 0)?
+    let plain_metadata = false
+    if version >= 4 && lookup(data, mut doc, dict, "EncryptMetadata")? is .Some(id) {
+        if pdf.arena_get(doc.arena, id) is .Bool(v) { plain_metadata = !v }
+    }
+    let tables = AesTables.new()
+    let strings: Method = .Rc4
+    let streams: Method = .Rc4
+    if version >= 4 {
+        strings = method_of(data, mut doc, dict, "StrF")?
+        streams = method_of(data, mut doc, dict, "StmF")?
+        if lookup(data, mut doc, dict, "EFF")? is .Some(_) {
+            if method_of(data, mut doc, dict, "EFF")? != streams { fail .Unsupported { what: "crypt filter" } }
+        }
+    }
+    let user = bytes_at(data, mut doc, dict, "U")?
+    let key: Vec<u8> = []
+    if version == 5 && (revision == 5 || revision == 6) {
+        let wrapped = bytes_at(data, mut doc, dict, "UE")?
+        if user.len() < 48 || wrapped.len() < 32 { return .None }
+        if !std.bytes.eq(password_hash(tables, user.view_range(32, 40), revision).view_of(), user.view_range(0, 32)) { return .None }
+        let between = password_hash(tables, user.view_range(40, 48), revision)
+        let zero = Vec.filled(16, 0u8)
+        key = tables.decrypt(tables.decryption_key(between.view_of()), zero.view_of(), wrapped.view_range(0, 32))
+    } else if (version == 1 || version == 2 || version == 4) && revision >= 2 && revision <= 4 {
+        let bits = if version == 4 { 128 } else if version == 1 { 40 } else { int_at(data, mut doc, dict, "Length", 40)? }
+        if bits < 40 || bits > 128 || bits % 8 != 0 { fail .Unsupported { what: "key length" } }
+        let owner = bytes_at(data, mut doc, dict, "O")?
+        let id = source_file_id(data, doc) ?? []
+        let rights = int_at(data, mut doc, dict, "P", 0)?
+        if owner.len() < 32 || user.len() < 16 { return .None }
+        key = old_key(owner.view_range(0, 32), rights, id.view_of(), revision, bits.to_u64() / 8, plain_metadata)
+        if !opens(key.view_of(), user.view_of(), id.view_of(), revision) { return .None }
+    } else {
+        fail .Unsupported { what: "encryption version" }
+    }
+    .Some(Cipher { key, strings, streams, plain_metadata, single_key: version == 5, tables })
+}
+
+/// What the format uses in place of an empty password.
+priv fn padding() -> [u8; 32] {
+    [40, 191, 78, 94, 78, 117, 138, 65, 100, 0, 78, 86, 255, 250, 1, 8, 46, 46, 0, 182, 208, 104, 62, 128, 47, 12, 169, 254, 100, 83, 105, 122]
+}
+
+priv fn old_key(owner: [u8], rights: i64, id: [u8], revision: i64, size: u64, plain_metadata: bool) -> Vec<u8> {
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(padding())
+    text.push_bytes(owner)
+    // Some writers store the 32 bits as an unsigned number.
+    text.push_u32_le((rights & 4_294_967_295).to_u32())
+    text.push_bytes(id)
+    if revision >= 4 && plain_metadata { text.push_u32_le(4_294_967_295) }
+    let sum = std.crypto.md5(text.view_of())
+    let used: u64 = if revision == 2 { 5 } else { size }
+    if revision >= 3 {
+        for _ in 0..50 { sum = std.crypto.md5(sum[0..used]) }
+    }
+    sum[0..used].to_vec()
+}
+
+/// True when the key gives the stored check value.
+priv fn opens(key: [u8], user: [u8], id: [u8], revision: i64) -> bool {
+    if revision == 2 { return user.len() >= 32 && std.bytes.eq(rc4(key, padding()).view_of(), user[0..32]) }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(padding())
+    text.push_bytes(id)
+    let value = rc4(key, std.crypto.md5(text.view_of()))
+    for i in 1..20 {
+        let turned = key.to_vec()
+        for k in 0..turned.len() { turned[k] = turned[k] ^ i.to_u8() }
+        value = rc4(turned.view_of(), value.view_of())
+    }
+    std.bytes.eq(value.view_of(), user[0..16])
+}
+
+/// Hash of the empty password in revisions 5 and 6 (ISO 32000-2, algorithm 2.B).
+priv fn password_hash(t: AesTables, salt: [u8], revision: i64) -> Vec<u8> {
+    let k = std.crypto.sha256(salt)[0..32].to_vec()
+    if revision == 5 { return k }
+    let round: u64 = 0
+    loop {
+        round += 1
+        let text = std.bytes.Bytes.with_capacity(k.len() * 64)
+        for _ in 0..64 { text.push_bytes(k.view_of()) }
+        let coded = t.encrypt(t.encryption_key(k.view_range(0, 16)), k.view_range(16, 32), text.view_of())
+        let sum: u64 = 0
+        for i in 0..16 { sum += coded[i].to_u64() }
+        k = match sum % 3 {
+            0 => std.crypto.sha256(coded.view_of())[0..32].to_vec(),
+            1 => std.crypto.sha384(coded.view_of())[0..48].to_vec(),
+            _ => std.crypto.sha512(coded.view_of())[0..64].to_vec(),
+        }
+        // The last byte is at most 255, so this ends before round 288.
+        if round >= 64 && coded[coded.len() - 1].to_u64() <= round - 32 { break }
+    }
+    k.truncate(32)
+    k
+}
+
+priv fn Cipher.object_key(c: Cipher, num: u32, gen: u16, method: Method) -> Vec<u8> {
+    if c.single_key { return c.key.clone() }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(c.key.view_of())
+    text.push_byte((num & 255u32).to_u8())
+    text.push_byte(((num >> 8) & 255u32).to_u8())
+    text.push_byte(((num >> 16) & 255u32).to_u8())
+    text.push_u16_le(gen)
+    if method is .Aes { text.push_str("sAlT") }
+    let size = std.num.min<u64>(c.key.len() + 5, 16)
+    std.crypto.md5(text.view_of())[0..size].to_vec()
+}
+
+priv fn Cipher.decrypt(c: Cipher, method: Method, num: u32, gen: u16, coded: [u8]) -> Vec<u8> fails { pdf.Error } {
+    if method is .Plain || coded.len() == 0 { return coded.to_vec() }
+    let key = c.object_key(num, gen, method)
+    if method is .Rc4 { return rc4(key.view_of(), coded) }
+    if coded.len() % 16 != 0 { fail .BadDecompress { msg: "encrypted data is cut" } }
+    if coded.len() == 16 { return [] }
+    let plain = c.tables.decrypt(c.tables.decryption_key(key.view_of()), coded[0..16], coded[16..coded.len()])
+    let extra = plain[plain.len() - 1].to_u64()
+    if extra == 0 || extra > 16 { fail .BadDecompress { msg: "encrypted data is damaged" } }
+    plain.truncate(plain.len() - extra)
+    plain
+}
+
+/// Numbers of the objects that look like object streams.
+priv fn find_containers(data: [u8]) -> Vec<u32> {
+    let found: Vec<u32> = []
+    let at: u64 = 0
+    while at < data.len() {
+        at = std.bytes.find(data, at, data.len(), "ObjStm")
+        if at >= data.len() { break }
+        let stop = if at > MAX_HEADER { at - MAX_HEADER } else { 0 }
+        let p = at
+        at += 6
+        while p > stop + 3 {
+            p -= 1
+            if data[p] != 'o' || data[p + 1] != 'b' || data[p + 2] != 'j' { continue }
+            if number_before(data, p) is .Some(num) { found.push(num) }
+            break
+        }
+    }
+    found
+}
+
+/// The `12` of `12 0 obj`, where `at` is the position of `obj`.
+priv fn number_before(data: [u8], at: u64) -> Option<u32> {
+    let p = at
+    while p > 0 && is_space(data[p - 1]) { p -= 1 }
+    let gen_end = p
+    while p > 0 && is_digit(data[p - 1]) { p -= 1 }
+    if p == gen_end { return .None }
+    let gap = p
+    while p > 0 && is_space(data[p - 1]) { p -= 1 }
+    if p == gap { return .None }
+    let end = p
+    while p > 0 && is_digit(data[p - 1]) { p -= 1 }
+    if p == end || end - p > 9 { return .None }
+    let num: u32 = 0
+    for i in p..end { num = num * 10 + (data[i] - '0').to_u32() }
+    .Some(num)
+}
+
+/// Decrypts one object stream where it is. The result is never longer.
+priv fn open_container(mut data: Vec<u8>, mut doc: pdf.Doc, c: Cipher, num: u32) fails { pdf.Error } {
+    if num == 0u32 || c.streams is .Plain { return }
+    // An old copy of an object, or bytes that only look like one.
+    let found = try pdf.get_obj(data.view_of(), mut doc, num)
+    let .Ok(id) = found else { return }
+    let .Stream { dict, data_start, data_len, .. } = pdf.arena_get(doc.arena, id) else { return }
+    let .Some(kind) = pdf.dict_get(data.view_of(), doc.arena, doc.objstm_pool.view_of(), dict, "Type") else { return }
+    if !name_is(data.view_of(), doc, kind, "ObjStm") { return }
+    if uses_crypt_filter(data.view_of(), mut doc, dict)? { fail .Unsupported { what: "crypt filter" } }
+    let plain = c.decrypt(c.streams, num, 0, data.view_range(data_start, data_start + data_len))?
+    let gap = data_len - plain.len()
+    if gap > 0 {
+        let .Dict { start, len } = pdf.arena_get(doc.arena, dict) else { return }
+        let patched = false
+        for i in 0..len.to_u64() {
+            let entry = doc.arena.entries()[start.to_u64() + i]
+            if !key_is(data.view_of(), doc, entry.key, "Length") || !(entry.key.src is .Main) { continue }
+            patched = replace_number(mut data, entry.key.start + entry.key.len, plain.len())
+        }
+        // AES always leaves at least 17 bytes, which is exactly what the new end needs.
+        if !patched || gap < END.len() { fail .Unsupported { what: "object stream length" } }
+    }
+    for i in 0..plain.len() { data[data_start + i] = plain[i] }
+    let tail = std.bytes.of_str(END)
+    for i in 0..gap { data[data_start + plain.len() + i] = if i < tail.len() { tail.byte(i) } else { ' ' } }
+}
+
+/// Writes `value` over the number or reference after `from`. False when it does not fit.
+priv fn replace_number(mut data: Vec<u8>, from: u64, value: u64) -> bool {
+    let start = skip_spaces(data.view_of(), from)
+    let end = skip_reference(data.view_of(), start)
+    if end == start { end = skip_digits(data.view_of(), start) }
+    let text = std.bytes.Bytes.new()
+    text.push_u64(value)
+    if start == from || end - start < text.len() { return false }
+    for i in 0..(end - start) { data[start + i] = if i < text.len() { text.byte(i) } else { ' ' } }
+    true
+}
+
+/// A stream can choose its own cipher. That is rare, and refused.
+priv fn uses_crypt_filter(data: [u8], mut doc: pdf.Doc, dict: pdf.ObjId) -> bool fails { pdf.Error } {
+    let .Some(filter) = lookup(data, mut doc, dict, "Filter")? else { return false }
+    if name_is(data, doc, filter, "Crypt") { return true }
+    let .Array { start, len } = pdf.arena_get(doc.arena, filter) else { return false }
+    for i in 0..len.to_u64() {
+        let raw = doc.arena.items()[start.to_u64() + i]
+        let item = pdf.resolve_obj(data, mut doc, raw)?
+        if name_is(data, doc, item, "Crypt") { return true }
+    }
+    false
+}
+
+/// Where an object was read from, when one of its parts tells. Objects in object streams have plain strings.
+priv fn origin_of(doc: pdf.Doc, id: pdf.ObjId, depth: u64) -> Option<pdf.SpanSrc> {
+    if depth > pdf.MAX_DEPTH + 2 { return .None }
+    match pdf.arena_get(doc.arena, id) {
+        .Real(s) | .Str(s) | .Name(s) => if s.src is .Pool { .None } else { .Some(s.src) },
+        .Array { start, len } => {
+            for i in 0..len.to_u64() {
+                if origin_of(doc, doc.arena.items()[start.to_u64() + i], depth + 1) is .Some(src) { return .Some(src) }
+            }
+            .None
+        },
+        .Dict { start, len } => {
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                if !(entry.key.src is .Pool) { return .Some(entry.key.src) }
+                if origin_of(doc, entry.val, depth + 1) is .Some(src) { return .Some(src) }
+            }
+            .None
+        },
+        .Stream { .. } => .Some(.Main),
+        _ => .None,
+    }
+}
+
+priv fn holds_string(doc: pdf.Doc, id: pdf.ObjId, depth: u64) -> bool {
+    if depth > pdf.MAX_DEPTH + 2 { return true }
+    match pdf.arena_get(doc.arena, id) {
+        .Str(_) => true,
+        .Array { start, len } => {
+            for i in 0..len.to_u64() {
+                if holds_string(doc, doc.arena.items()[start.to_u64() + i], depth + 1) { return true }
+            }
+            false
+        },
+        .Dict { .. } => true,
+        _ => false,
+    }
+}
+
+/// The object being written, and how its strings are kept.
+@derive(Copy)
+priv struct Holder {
+    priv num: u32,
+    priv gen: u16,
+    priv strings: Method,
+}
+
+priv fn write_open(data: [u8], mut doc: pdf.Doc, g: Graph, c: Cipher) -> Vec<u8> fails { pdf.Error } {
+    let sources = g.sources()
+    let o = Output.new(g.objs.len().to_u32(), data.len(), doc.version, .Classic)
+    for i in 0..g.objs.len() {
+        let id = g.objs[i]
+        let (num, gen) = sources[i]
+        let place = Holder { num, gen, strings: c.strings }
+        match origin_of(doc, id, 0) {
+            .Some(.ObjStm) => place.strings = .Plain,
+            .Some(_) => {},
+            .None => {
+                if doc.has_xref_stream && holds_string(doc, id, 0) { fail .Unsupported { what: "string of unknown origin" } }
+            },
+        }
+        begin_object(mut o, (i + 1).to_u32())
+        if pdf.arena_get(doc.arena, id) is .Stream { dict, data_start, data_len, .. } {
+            if uses_crypt_filter(data, mut doc, dict)? { fail .Unsupported { what: "crypt filter" } }
+            let method = c.streams
+            if c.plain_metadata && lookup(data, mut doc, dict, "Type")? is .Some(kind) {
+                if name_is(data, doc, kind, "Metadata") { method = .Plain }
+            }
+            let plain = c.decrypt(method, num, gen, data[data_start..(data_start + data_len)])?
+            let .Dict { start, len } = pdf.arena_get(doc.arena, dict) else { fail .InvalidStream { obj_num: num.to_u64() } }
+            o.buf.push_str("<<")
+            for k in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + k]
+                if key_is(data, doc, entry.key, "Length") { continue }
+                write_name(mut o.buf, span_bytes(data, doc, entry.key))
+                write_open_value(mut o.buf, data, doc, g, c, place, entry.val, 1)?
+            }
+            finish_stream(mut o.buf, plain.view_of())
+        } else {
+            write_open_value(mut o.buf, data, doc, g, c, place, id, 0)?
+        }
+        o.buf.push_str("\nendobj\n")
+        check_size(o.buf)?
+    }
+    finish_output(mut o, Trailer { root: g.root, info: g.info, id: source_file_id(data, doc) }, .Classic)?
+    o.buf.into_vec()
+}
+
+priv fn write_open_value(
+    mut buf: std.bytes.Bytes, data: [u8], doc: pdf.Doc, g: Graph, c: Cipher, place: Holder, id: pdf.ObjId, depth: u64,
+) fails { pdf.Error } {
+    if depth > pdf.MAX_DEPTH + 2 { fail .DepthLimitExceeded }
+    match pdf.arena_get(doc.arena, id) {
+        .Str(s) => write_string(mut buf, c.decrypt(place.strings, place.num, place.gen, span_bytes(data, doc, s))?.view_of()),
+        .Array { start, len } => {
+            buf.push_str("[")
+            for i in 0..len.to_u64() {
+                write_open_value(mut buf, data, doc, g, c, place, doc.arena.items()[start.to_u64() + i], depth + 1)?
+            }
+            buf.push_str("]")
+        },
+        .Dict { start, len } => {
+            // The signature itself is the one string that is never encrypted.
+            let signature = pdf.dict_get(data, doc.arena, doc.objstm_pool.view_of(), id, "ByteRange") is .Some(_)
+            buf.push_str("<<")
+            for i in 0..len.to_u64() {
+                let entry = doc.arena.entries()[start.to_u64() + i]
+                write_name(mut buf, span_bytes(data, doc, entry.key))
+                let inside = place
+                if signature && key_is(data, doc, entry.key, "Contents") { inside.strings = .Plain }
+                write_open_value(mut buf, data, doc, g, c, inside, entry.val, depth + 1)?
+            }
+            buf.push_str(">>")
+        },
+        .Ref { num, gen } => {
+            separate(mut buf)
+            let out = g.lookup(num, gen)
+            if out == 0u32 {
+                buf.push_str("null")
+            } else {
+                buf.push_u64(out.to_u64())
+                buf.push_str(" 0 R")
+            }
+        },
+        _ => write_atom(mut buf, data, doc, id)?,
+    }
+}

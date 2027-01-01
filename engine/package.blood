@@ -8,6 +8,7 @@ Package {
             "pagefang_new",
             "pagefang_push",
             "pagefang_photo",
+            "pagefang_unlock",
             "pagefang_open",
             "pagefang_round_trip",
             "pagefang_shrink_start",

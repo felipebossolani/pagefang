@@ -2,6 +2,10 @@
 
 O PageFang segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começar com 0, tudo ainda pode mudar.
 
+## 0.4.0 (2027-01-01)
+
+- Abre PDFs que não pedem senha mas têm restrições, como não editar. Ele avisa antes, porque o arquivo novo não terá essas restrições. PDFs que pedem senha continuam recusados.
+
 ## 0.3.0 (2027-01-01)
 
 - Diminuir agora cabe em um limite: escreva o tamanho máximo permitido, e ele usa a força mais suave que chegar lá. Se as páginas fossem ficar difíceis de ler, ele avisa e para antes disso.

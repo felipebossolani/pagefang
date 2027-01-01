@@ -2,7 +2,7 @@
 ///
 /// A session owns its bytes. The host copies the file in and the result out in
 /// chunks, so neither side ever needs a second full-size buffer. The order is:
-/// new, push..., then photo, or open, then round_trip, or shrink_start, shrink_step..., finish, or
+/// new, push..., then photo, or unlock, or open, then round_trip, or shrink_start, shrink_step..., finish, or
 /// attach..., then pick... and assemble as many times as needed.
 namespace pagefang
 
@@ -109,6 +109,24 @@ priv fn run_photo(mut s: Session) -> u32 {
     } catch {
         image.Error.PixelLimit { .. } => ERR_LIMIT,
         image.Error.Malformed | image.Error.Unsupported => ERR_PHOTO,
+        Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
+        e => status_of(e),
+    }
+}
+
+/// The input is encrypted. Makes the output the same document without encryption, when it
+/// opens without a password. The input is of no use afterwards.
+@export("pagefang_unlock")
+pub fn pagefang_unlock(handle: u64) -> u32 {
+    std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_unlock(mut s) } ?? ERR_SESSION
+}
+
+priv fn run_unlock(mut s: Session) -> u32 {
+    try {
+        let .Some(plain) = unlock(mut s.input)? else { return ERR_ENCRYPTED }
+        s.output = move plain
+        OK
+    } catch {
         Mismatch.Kind | Mismatch.Value | Mismatch.Key | Mismatch.Count | Mismatch.StreamData | Mismatch.Identity => ERR_VERIFY,
         e => status_of(e),
     }

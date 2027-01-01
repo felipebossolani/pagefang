@@ -243,3 +243,16 @@ several files cannot be joined safely. Title and author come from the first file
 ## 37. What we do not do is on the home page
 
 Each refusal comes with its reason. It is a section, not a page of its own, and tool pages leave it out.
+
+## 38. Restricted files are opened, files with a password are not
+
+Some PDFs open for anyone but ask programs not to edit, copy or print. Any reader can open them, and refusing them
+helped nobody. The page tells that the new file will not have these limits, and goes on only after an explicit
+choice. Nothing tries to guess a password.
+
+The `pdf` package refuses `/Encrypt`, so the engine renames that key in memory, decrypts the object streams in
+place, and writes the document again without protection. Then every tool works as before. AES and RC4 are written
+in the engine, because the standard library has the hashes but not these ciphers. This added 29 KB gzipped.
+
+The page compares the result with the protected original, which PDF.js decrypts with its own code. A mistake in
+ours would show as a different page.
