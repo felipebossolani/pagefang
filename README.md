@@ -2,7 +2,7 @@
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-Shrink, merge, split and organize PDFs in your browser, without uploading them. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as WebAssembly.
+Shrink, merge, split and organize PDFs, and turn photos into PDF, in your browser, without uploading them. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as WebAssembly.
 
 Formerly PDFang.
 
@@ -10,18 +10,19 @@ Formerly PDFang.
 
 **[Open PageFang](https://pagefang.com/)** · [Watch the video](docs/media/pagefang-en.mp4)
 
-**Status:** early version. The four tools work, also offline. See the [changelog](CHANGELOG.md).
+**Status:** early version. All the tools work, also offline. See the [changelog](CHANGELOG.md).
 
 ![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pagefang-en.gif)
 
 ## What it does
 
-- **Shrink:** **Nibble** changes no pixel. **Bite** brings images to about 150 dpi. **Drain** goes to about 100 dpi, and photos look softer.
+- **Shrink:** **Nibble** changes no pixel. **Bite** brings images to about 150 dpi. **Drain** goes to about 100 dpi, and photos look softer. Or type a size limit, and it uses the gentlest strength that fits.
 - **Merge:** several files, in any order, with page ranges for each one.
-- **Split:** chosen ranges, every few pages, or one file per page in a ZIP.
+- **Split:** chosen ranges, every few pages, one file per page, or parts up to a size, in a ZIP.
 - **Organize:** drag, rotate and delete pages, with undo and redo. Works with mouse, touch and keyboard.
+- **Photos to PDF:** JPG and PNG, one per page, in full quality and without the location and camera data stored in them.
 - Text, vectors and fonts are never turned into images. Forms, bookmarks, links, attachments and tags are kept.
-- When something cannot go along in a merge or a split, such as bookmarks or forms, the page says so before you start.
+- When something cannot go along in a merge or a split, such as attachments or forms, the page says so before you start.
 - Before offering a download, it reads the new file back, compares it with the original, and draws sampled pages of both. If something does not match, there is no download.
 - Signed files need your explicit confirmation. Protected and damaged files are refused with a reason.
 - The browser itself stops the page and its workers from loading from, or sending to, any other server; that rule does not cover links you click, browser extensions or WebRTC.
@@ -42,7 +43,7 @@ You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.30** (p
 
 ## Numbers
 
-- Engine: 282 KB gzipped, no WASM imports.
+- Engine: 302 KB gzipped, no WASM imports.
 - Out of 2,616 files in the veraPDF corpus, 2,607 passed at every strength and 9 were refused with a reason (encrypted, damaged or not a PDF).
 
 More in [PDF support](docs/pdf-support.md), [benchmarks](docs/benchmarks.md) and [decisions](docs/decisions.md).

@@ -3,13 +3,15 @@ import { ROOT, currentLanguage, number, preferredLanguage, size, t, useLanguage 
 import { JobError, runJob } from "./job.js";
 import { MergeList } from "./merge.js";
 import { Organizer } from "./organize.js";
-import { everyPages, lossWasAnnounced, lossesOf, outputName, parseRanges, splitOutputs } from "./pages.js";
-import { comparePages, comparePairs, openPreview, renderPage } from "./preview.js";
+import { everyPages, lossWasAnnounced, lossesOf, outputName, parseLimit, parseRanges, photoName, splitOutputs } from "./pages.js";
+import { comparePages, comparePairs, comparePhoto, openPreview, renderPage } from "./preview.js";
 import { postUrl, shareCard, shareText } from "./share.js";
 import { zip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
 const TOOLS = ["shrink", "merge", "split", "organize"];
+/** Tried in this order to fit a limit. */
+const GENTLEST_FIRST = [["nibble", Strength.NIBBLE], ["bite", Strength.BITE], ["drain", Strength.DRAIN]];
 /** Most pages drawn and compared as images in one job. The engine itself compares all of them. */
 const MAX_SAMPLE = 8;
 /** Above these, the page warns first. How they were chosen is in docs/benchmarks.md. */
@@ -23,10 +25,12 @@ const ENGINE_ERRORS = {
   [Status.LIMIT]: "error.limit",
   [Status.UNSUPPORTED]: "error.unsupported",
   [Status.VERIFY]: "error.verify",
+  [Status.PHOTO]: "error.photo",
 };
 
-// The open files ({ items: [{ file, report, range }], tool }) and the running job. Replaced as a
-// whole when other files are opened.
+// The open files ({ items: [{ file, report, range, photo }], tool }) and the running job. Replaced as
+// a whole when other files are opened. An item made from a photo keeps the original as `photo`. When
+// only photos are open, `photos` lists them and `items` holds one document with a page for each.
 let current = null;
 // Height of the page stack in pixels before anything is removed.
 const FULL_STACK = 44;
@@ -86,7 +90,7 @@ function releaseResult() {
   current.before?.destroy();
   current.after?.destroy();
   if (current.url) URL.revokeObjectURL(current.url);
-  current.before = current.after = current.url = current.abort = null;
+  current.before = current.after = current.url = current.abort = current.result = null;
   closeShare();
   $("download").removeAttribute("href");
   $("compare").replaceChildren();
@@ -135,8 +139,10 @@ async function inspectFiles(files, signal) {
   const problems = [];
   for (const file of files) {
     try {
-      const { report } = await runJob({ type: "inspect", file }, { signal });
-      items.push({ file, report, range: "" });
+      const { report, made } = await runJob({ type: "inspect", file }, { signal });
+      items.push(made
+        ? { file: new File([made], photoName(file.name), { type: "application/pdf" }), report, range: "", photo: file }
+        : { file, report, range: "" });
     } catch (error) {
       if (error instanceof JobError && error.reason === "cancelled") throw error;
       problems.push({ file, error });
@@ -146,14 +152,24 @@ async function inspectFiles(files, signal) {
 }
 
 function showProblems(problems) {
-  const text = () => problems.map(({ file, error }) => t("error.file", { name: file.name, reason: t(...explain(error)) })).join(" ");
-  $("add-problem").textContent = text();
+  $("add-problem").textContent = problems.map(({ file, error }) => t("error.file", { name: file.name, reason: t(...explain(error)) })).join(" ");
 }
 
-async function open(files) {
+/** One document with a page for each photo. */
+async function joinPhotos(photos, signal) {
+  if (photos.length === 1) return { ...photos[0], photo: undefined };
+  const name = photoName(photos[0].photo.name, `-${photos.length}`);
+  const picks = photos.map((_, source) => ({ source, page: 0 }));
+  const [{ bytes, report }] = await runJob({ type: "combine", files: photos.map(({ file }) => file), outputs: [{ name, picks }], keep: false }, { signal });
+  if (report.pages !== photos.length) throw new CheckError("error.verify");
+  return { file: new File([bytes], name, { type: "application/pdf" }), report, range: "" };
+}
+
+async function open(files, tool) {
   releaseResult();
   organizer.close();
-  const mine = (current = { items: [], tool: document.documentElement.dataset.tool || "shrink" });
+  const mine = (current = { items: [], tool: tool ?? document.documentElement.dataset.tool });
+  if (!TOOLS.includes(mine.tool)) mine.tool = "shrink";
   const abort = (mine.abort = new AbortController());
   say(() => { $("work-title").textContent = t("file.reading"); });
   $("work-saved").textContent = "";
@@ -163,16 +179,24 @@ async function open(files) {
     const { items, problems } = await inspectFiles(files, abort.signal);
     if (current !== mine) return;
     if (items.length === 0) return fail(problems[0].error, { name: files.length > 1 ? problems[0].file.name : undefined });
-    mine.items = items;
-    if (files.length > 1) mine.tool = "merge";
+    if (items.every(({ photo }) => photo)) {
+      const joined = await joinPhotos(items, abort.signal);
+      if (current !== mine) return;
+      Object.assign(mine, { tool: "photos", photos: items, items: [joined] });
+    } else {
+      mine.items = items;
+      if (files.length > 1) mine.tool = "merge";
+    }
     showOptions();
     showProblems(problems);
-  } catch {
-    if (current === mine) reset();
+  } catch (error) {
+    if (current !== mine) return;
+    if (abort.signal.aborted) reset();
+    else fail(error);
   }
 }
 
-/** Adds files to the merge list without leaving it. */
+/** Adds files to the merge list, or photos to the photo pages, without leaving them. */
 async function add(files) {
   const mine = current;
   const abort = (mine.abort = new AbortController());
@@ -181,12 +205,28 @@ async function add(files) {
   try {
     const { items, problems } = await inspectFiles(files, abort.signal);
     if (current !== mine) return;
+    if (mine.photos) {
+      const fresh = items.filter(({ photo }) => photo);
+      if (fresh.length > 0) {
+        const joined = await joinPhotos([...mine.photos, ...fresh], abort.signal);
+        if (current !== mine) return;
+        mine.photos.push(...fresh);
+        mine.items = [joined];
+        organizer.extend(joined.file, joined.report.pages);
+      }
+      announce("");
+      describeOptions();
+      showProblems(problems);
+      if (fresh.length < items.length) $("add-problem").append(" ", t("photos.only"));
+      return;
+    }
     mine.items.push(...items);
     announce("");
     showOptions({ focus: false });
     showProblems(problems);
-  } catch {
-    // Cancelled: another file was opened or the page was reset.
+  } catch (error) {
+    // When cancelled, another file was opened or the page was reset.
+    if (current === mine && !abort.signal.aborted) fail(error, { canRetry: true });
   }
 }
 
@@ -200,17 +240,28 @@ function showOptions({ focus = true } = {}) {
 
 function chooseTool(tool) {
   current.tool = tool;
-  document.querySelector(`input[name=tool][value=${tool}]`).checked = true;
-  for (const name of TOOLS) $(`tool-${name}`).hidden = name !== tool;
+  const photos = tool === "photos";
+  // Photos are pages to put in order, so they use the same grid as Organize.
+  const panel = photos ? "organize" : tool;
+  $("tools").hidden = photos;
+  if (!photos) document.querySelector(`input[name=tool][value=${tool}]`).checked = true;
+  for (const name of TOOLS) $(`tool-${name}`).hidden = name !== panel;
+  $("organize-help").hidden = photos;
+  $("photos-add").hidden = !photos;
   if (tool === "merge") mergeList.show(current.items);
-  if (tool === "organize" && organizer.file !== current.items[0].file) {
+  if (panel === "organize" && organizer.file !== current.items[0].file) {
     organizer.open(current.items[0].file, current.items[0].report.pages);
   }
 }
 
 const listOf = (keys) => new Intl.ListFormat(currentLanguage()).format(keys.map((key) => t(key)));
 const allFlags = () => current.items.reduce((flags, { report }) => flags | report.flags, 0);
-const isTrimmed = () => current.tool === "split" || (current.tool === "organize" && organizer.list.trimmed);
+/** True when some page of the open files will not be in the output. */
+const isTrimmed = () => ({
+  split: true,
+  merge: current.items.some(({ range }) => range.trim() !== ""),
+  organize: Boolean(organizer.list?.trimmed),
+}[current.tool] ?? false);
 
 /** Every text of the options that depends on the files, the tool or the language. */
 function describeOptions() {
@@ -218,7 +269,9 @@ function describeOptions() {
   const { items, tool } = current;
   const [{ file }] = items;
   const several = items.length > 1;
-  $("file-name").textContent = several ? t("merge.count", { files: number(items.length) }) : file.name;
+  $("file-name").textContent = several
+    ? t("merge.count", { files: number(items.length) })
+    : current.photos?.length > 1 ? t("photos.count", { photos: number(current.photos.length) }) : (current.photos?.[0].photo ?? file).name;
   const pages = items.reduce((sum, item) => sum + item.report.pages, 0);
   const bytes = items.reduce((sum, item) => sum + item.file.size, 0);
   $("file-info").textContent = t(pages === 1 ? "file.info.one" : "file.info", { size: size(bytes), pages: number(pages) });
@@ -230,7 +283,7 @@ function describeOptions() {
   $("notice-pdfa").hidden = !(allFlags() & Feature.PDFA);
   $("start").textContent = t(`action.${tool}`);
   $("start").disabled = tool === "organize" && !organizer.list?.changed;
-  const losses = lossesOf(tool, allFlags(), tool === "organize" ? Boolean(organizer.list?.trimmed) : true);
+  const losses = lossesOf(tool, allFlags(), isTrimmed());
   $("losses").hidden = losses.length === 0 || (tool === "merge" && !several);
   $("losses").textContent = losses.length ? t("loss.title", { list: listOf(losses) }) : "";
   $("deleted").hidden = !(tool === "organize" && organizer.list?.trimmed);
@@ -238,7 +291,7 @@ function describeOptions() {
 
 function relabel() {
   if (current?.tool === "merge") mergeList.refresh();
-  if (current?.tool === "organize") organizer.refresh();
+  if (["organize", "photos"].includes(current?.tool)) organizer.refresh();
 }
 
 function confirmSigned() {
@@ -260,6 +313,18 @@ function refuseInput(input, text) {
 
 const wrongPages = (input, { file, report }) => refuseInput(input, t("pages.invalid", { name: file.name, pages: number(report.pages) }));
 
+/** The limit typed for a tool, in bytes. Null, with a message on the page, when there is nothing to do with it. */
+function limitFor(tool) {
+  const [{ file }] = current.items;
+  const input = $(`${tool}-limit`);
+  input.removeAttribute("aria-invalid");
+  $("add-problem").textContent = "";
+  const limit = parseLimit(input.value, $(`${tool}-unit`).value);
+  if (!limit) return refuseInput(input, t("limit.invalid"));
+  if (file.size <= limit) return refuseInput(null, t("limit.fits", { size: size(file.size), limit: size(limit) }));
+  return limit;
+}
+
 /** Turns the options into engine work: { outputs: [{ name, picks }], keep }. Null when they are not valid. */
 function plan() {
   const { items, tool } = current;
@@ -267,6 +332,9 @@ function plan() {
   for (const input of document.querySelectorAll("[aria-invalid]")) input.removeAttribute("aria-invalid");
   $("add-problem").textContent = "";
   if (tool === "organize") return { keep: true, outputs: [{ name: outputName(file.name, "pagefang"), picks: organizer.list.items }] };
+  if (tool === "photos") {
+    return { keep: false, outputs: [{ name: file.name, picks: organizer.list.items }] };
+  }
   if (tool === "merge") {
     if (items.length < 2) return refuseInput(null, t("merge.need"));
     const picks = [];
@@ -278,6 +346,10 @@ function plan() {
     return { keep: false, outputs: [{ name: outputName(file.name, "merged"), picks }] };
   }
   const way = document.querySelector("input[name=split]:checked").value;
+  if (way === "fit") {
+    const limit = limitFor("split");
+    return limit && { keep: false, limit };
+  }
   if (way === "single") return { keep: false, outputs: splitOutputs(file.name, everyPages(report.pages, 1)) };
   const input = $(way === "every" ? "split-size" : "split-ranges");
   let groups = way === "every" ? everyPages(report.pages, input.valueAsNumber) : parseRanges(input.value, report.pages);
@@ -288,12 +360,14 @@ function plan() {
 
 async function start() {
   const mine = current;
+  const strength = document.querySelector("input[name=strength]:checked").value;
+  const limit = isShrink() && strength === "fit" ? limitFor("shrink") : undefined;
   const work = isShrink() ? null : plan();
-  if (!isShrink() && !work) return;
+  if (limit === null || (!isShrink() && !work)) return;
   const allowSigned = Boolean(allFlags() & Feature.SIGNATURE);
   if (allowSigned && !(await confirmSigned())) return;
   if (current !== mine) return;
-  await (work ? startPages(mine, work, allowSigned) : startShrink(mine, allowSigned));
+  await (work ? startPages(mine, work, allowSigned) : startShrink(mine, allowSigned, Number(strength), limit));
 }
 
 function stopped(mine, abort, error) {
@@ -308,8 +382,29 @@ function stopped(mine, abort, error) {
   }
 }
 
-/** Merge, split and organize. */
-async function startPages(mine, { outputs, keep }, allowSigned) {
+/** Cuts the file into parts of at most `limit` bytes. Returns { outputs, built }. */
+async function buildParts(mine, limit, allowSigned, signal) {
+  const [{ file, report }] = mine.items;
+  let done = 0;
+  say(() => { $("work-title").textContent = t("work.fitting", { done: number(done), total: number(report.pages) }); });
+  $("progress").value = 0;
+  const { parts, tooBig } = await runJob({ type: "fit", file, limit, allowSigned }, {
+    signal,
+    onProgress: (state) => {
+      done = state.done + 1;
+      $("progress").value = state.done / state.total;
+      redraw();
+    },
+  });
+  if (tooBig) throw new CheckError("error.page", { page: number(tooBig.page + 1), size: size(tooBig.size), limit: size(limit) });
+  const complete = parts.flatMap(({ pages }) => pages).every((page, i) => page === i) && parts.every(({ bytes }) => bytes.byteLength <= limit);
+  if (!complete || parts.reduce((sum, { pages }) => sum + pages.length, 0) !== report.pages) throw new CheckError("error.verify");
+  const outputs = splitOutputs(file.name, parts.map(({ pages }) => pages));
+  return { outputs, built: parts.map((part, i) => ({ ...part, name: outputs[i].name })) };
+}
+
+/** Merge, split, organize and photos. */
+async function startPages(mine, { outputs, keep, limit }, allowSigned) {
   const { tool, items } = mine;
   const flags = allFlags();
   const trimmed = isTrimmed();
@@ -317,22 +412,27 @@ async function startPages(mine, { outputs, keep }, allowSigned) {
   const abort = (mine.abort = new AbortController());
   announce("");
   let done = 0;
-  say(() => {
-    $("work-title").textContent = outputs.length === 1 ? t("work.building") : t("work.building.many", { done: number(done), total: number(outputs.length) });
-  });
+  let built;
   $("work-saved").textContent = "";
-  if (outputs.length === 1) $("progress").removeAttribute("value");
-  else $("progress").value = 0;
   show("work", $("work-title"));
   try {
-    const built = await runJob({ type: "combine", files: items.map(({ file }) => file), outputs, keep, allowSigned }, {
-      signal: abort.signal,
-      onProgress: (state) => {
-        done = state.done;
-        if (outputs.length > 1) $("progress").value = done / state.total;
-        redraw();
-      },
-    });
+    if (limit) {
+      ({ outputs, built } = await buildParts(mine, limit, allowSigned, abort.signal));
+    } else {
+      say(() => {
+        $("work-title").textContent = outputs.length === 1 ? t("work.building") : t("work.building.many", { done: number(done), total: number(outputs.length) });
+      });
+      if (outputs.length === 1) $("progress").removeAttribute("value");
+      else $("progress").value = 0;
+      built = await runJob({ type: "combine", files: items.map(({ file }) => file), outputs, keep, allowSigned }, {
+        signal: abort.signal,
+        onProgress: (state) => {
+          done = state.done;
+          if (outputs.length > 1) $("progress").value = done / state.total;
+          redraw();
+        },
+      });
+    }
     const complete = built.length === outputs.length && built.every(({ report }, i) => report.pages === outputs[i].picks.length);
     if (!complete || !built.every(({ report }) => lossWasAnnounced(tool, flags, report.flags, trimmed))) throw new CheckError("error.verify");
     say(() => { $("work-title").textContent = t("work.checking"); });
@@ -370,7 +470,16 @@ async function checkPages(mine, built, outputs, signal) {
       });
     }
     const verdict = await comparePairs(pairs, Strength.NIBBLE, signal);
-    if (verdict.ok) return sample.length;
+    if (verdict.ok) {
+      // The pages match their source. Now the source must match the photo it was made from.
+      for (const [i, { source, page }] of sample.entries()) {
+        const item = mine.photos?.[page] ?? mine.items[source];
+        if (!item.photo) continue;
+        signal.throwIfAborted();
+        if (!(await comparePhoto(item.photo, item.file)).ok) throw new CheckError("error.visual", { page: number(pairs[i].number) });
+      }
+      return sample.length;
+    }
     if (verdict.reason === "unreadable") throw new CheckError("error.unreadable");
     const at = verdict.reason === "pixels" ? verdict.pages.length - 1 : verdict.pages.length;
     throw new CheckError("error.visual", { page: number(pairs[at].number) });
@@ -391,7 +500,8 @@ function showPagesResult(built, outputs, losses, sampled, trimmed) {
   const total = outputs.reduce((sum, { picks }) => sum + picks.length, 0);
   offer(blob, many ? outputName(items[0].file.name, "split", "zip") : outputs[0].name);
   $("evidence").hidden = $("download").hidden = false;
-  $("comparison").hidden = $("share-open").hidden = true;
+  $("comparison").hidden = $("share-open").hidden = $("result-limit").hidden = true;
+  $("shrink-next").hidden = many;
   $("result-images").textContent = "";
   $("left-out").hidden = losses.length === 0;
   say(() => {
@@ -403,7 +513,7 @@ function showPagesResult(built, outputs, losses, sampled, trimmed) {
     document.querySelector("#view-result .again").textContent = t("action.back");
     $("check-structure").textContent = t("checks.moved");
     $("check-pages").textContent = t("checks.order");
-    $("check-features").textContent = t(tool === "organize" ? (trimmed ? "checks.rest" : "checks.features") : "checks.announced");
+    $("check-features").textContent = t({ organize: trimmed ? "checks.rest" : "checks.features", photos: "checks.photos" }[tool] ?? "checks.announced");
     $("check-visual").textContent = t("checks.sample", { count: number(sampled), total: number(total) });
     $("left-out").textContent = losses.length ? t("loss.done", { list: listOf(losses) }) : "";
   });
@@ -435,46 +545,68 @@ async function openShare() {
 }
 
 function offer(blob, name) {
+  current.result = { blob, name };
   current.url = URL.createObjectURL(blob);
   $("download").href = current.url;
   $("download").download = name;
 }
 
-async function startShrink(mine, allowSigned) {
-  const [{ file }] = mine.items;
-  const strength = Number(document.querySelector("input[name=strength]:checked").value);
-  const abort = (mine.abort = new AbortController());
-  announce("");
+/** Runs one strength. `label` is its text key when several are tried. */
+async function shrinkOnce(file, strength, label, allowSigned, signal) {
   let state = { done: 0, total: 0, imageBytesBefore: 0, imageBytesAfter: 0 };
   say(() => {
     const writing = state.total > 0 && state.done === state.total;
+    const step = { done: number(state.done), total: number(state.total), strength: label && t(label) };
     $("work-title").textContent = state.total === 0
       ? t("file.reading")
-      : writing ? t("work.writing") : t("work.shrinking", { done: number(state.done), total: number(state.total) });
+      : writing ? t("work.writing") : t(label ? "work.trying" : "work.shrinking", step);
     const saved = state.imageBytesBefore - state.imageBytesAfter;
     $("work-saved").textContent = saved > 0 ? t("work.saved", { size: size(saved) }) : "";
   });
   $("progress").value = 0;
+  const result = await runJob({ type: "shrink", file, strength, allowSigned }, {
+    signal,
+    onProgress: (next) => {
+      const saved = next.imageBytesBefore - next.imageBytesAfter;
+      if (saved > state.imageBytesBefore - state.imageBytesAfter) letDropFall();
+      setThickness(1 - saved / file.size);
+      state = next;
+      $("progress").value = state.total ? state.done / state.total : 1;
+      redraw();
+    },
+  });
+  return { ...result, strength, label, blob: result.bytes && new Blob([result.bytes], { type: "application/pdf" }) };
+}
+
+/** With a `limit` in bytes, `strength` is ignored and the gentlest one that fits is used. */
+async function startShrink(mine, allowSigned, strength, limit) {
+  const [{ file }] = mine.items;
+  const abort = (mine.abort = new AbortController());
+  announce("");
   show("work", $("work-title"));
   try {
-    const result = await runJob({ type: "shrink", file, strength, allowSigned }, {
-      signal: abort.signal,
-      onProgress: (next) => {
-        const saved = next.imageBytesBefore - next.imageBytesAfter;
-        if (saved > state.imageBytesBefore - state.imageBytesAfter) letDropFall();
-        setThickness(1 - saved / file.size);
-        state = next;
-        $("progress").value = state.total ? state.done / state.total : 1;
-        redraw();
-      },
-    });
-    if (result.bytes === null) return showLean();
+    const made = [];
+    for (const [name, level] of limit ? GENTLEST_FIRST : [[null, strength]]) {
+      const attempt = await shrinkOnce(file, level, name && `strength.${name}`, allowSigned, abort.signal);
+      if (attempt.blob) made.push({ ...attempt, bytes: null });
+      if (attempt.blob?.size <= limit) break;
+    }
+    if (made.length === 0) return showLean(limit);
     say(() => { $("work-title").textContent = t("work.checking"); });
     $("progress").removeAttribute("value");
-    const blob = new Blob([result.bytes], { type: "application/pdf" });
-    const pages = await check(mine, blob, result, strength, abort.signal);
-    if (current !== mine || abort.signal.aborted) return;
-    await showResult(blob, result, pages);
+    // The smallest one first. When it changed the pages too much, a gentler one is the best we can offer.
+    made.sort((a, b) => a.blob.size - b.blob.size);
+    for (const [i, attempt] of made.entries()) {
+      let pages;
+      try {
+        pages = await check(mine, attempt.blob, attempt, attempt.strength, abort.signal);
+      } catch (error) {
+        if (error instanceof CheckError && error.key === "error.visual" && i + 1 < made.length) continue;
+        throw error;
+      }
+      if (current !== mine || abort.signal.aborted) return;
+      return await showResult(attempt, pages, limit);
+    }
   } catch (error) {
     stopped(mine, abort, error);
   }
@@ -482,6 +614,9 @@ async function startShrink(mine, allowSigned) {
 
 /** The last gate before a download: draws sampled pages of both files and compares them. */
 async function check(mine, blob, { report, tally }, strength, signal) {
+  mine.before?.destroy();
+  mine.after?.destroy();
+  mine.before = mine.after = null;
   try {
     mine.before = await openPreview(mine.items[0].file);
     mine.after = await openPreview(blob);
@@ -504,24 +639,28 @@ async function check(mine, blob, { report, tally }, strength, signal) {
   throw new CheckError("error.visual", { page: number(page) });
 }
 
-function showLean() {
-  $("evidence").hidden = $("download").hidden = $("share-open").hidden = true;
+function showLean(limit) {
+  $("evidence").hidden = $("download").hidden = $("share-open").hidden = $("shrink-next").hidden = true;
+  $("result-limit").hidden = !limit;
   $("result-images").textContent = "";
   say(() => {
     document.querySelector("#view-result .again").textContent = t("action.again");
     $("result-title").textContent = t("result.lean");
     $("result-body").textContent = t("result.lean.body");
+    $("result-limit").textContent = limit ? t("result.lean.limit", { limit: size(limit) }) : "";
   });
   show("result", $("result-title"));
 }
 
-async function showResult(blob, { report, tally }, pages) {
+async function showResult({ blob, report, tally, label }, pages, limit) {
   const [{ file }] = current.items;
   setThickness(blob.size / file.size);
   offer(blob, outputName(file.name, "pagefang"));
   current.sizes = { before: file.size, after: blob.size };
   $("evidence").hidden = $("download").hidden = $("comparison").hidden = $("share-open").hidden = false;
-  $("left-out").hidden = true;
+  $("left-out").hidden = $("shrink-next").hidden = true;
+  const fits = blob.size <= limit;
+  $("result-limit").hidden = !limit || fits;
   $("compare-page").replaceChildren(...pages.map((page) => new Option(String(page), String(page))));
   if (tally.mostChangedPage) $("compare-page").value = String(tally.mostChangedPage);
   say(() => {
@@ -530,7 +669,9 @@ async function showResult(blob, { report, tally }, pages) {
     now.className = "now";
     now.textContent = `→ ${size(blob.size)}`;
     $("result-title").replaceChildren(`${size(file.size)} `, now);
-    $("result-body").textContent = t("result.percent", { percent });
+    const facts = limit ? { percent, limit: size(limit), strength: t(label) } : { percent };
+    $("result-body").textContent = t(fits ? "result.fits" : "result.percent", facts);
+    $("result-limit").textContent = limit && !fits ? t("result.tooBig", facts) : "";
     $("result-images").textContent = tally.images
       ? t("result.images", { changed: number(tally.imagesChanged), total: number(tally.images) })
       : "";
@@ -568,7 +709,7 @@ function moveSlider() {
 /** Files dropped while merging join the list; anywhere else they replace what is open. */
 function pick(files) {
   if (files.length === 0) return;
-  if (current?.tool === "merge" && document.body.dataset.view === "options") add([...files]);
+  if (["merge", "photos"].includes(current?.tool) && document.body.dataset.view === "options") add([...files]);
   else open([...files]);
 }
 
@@ -583,7 +724,7 @@ const organizer = new Organizer({
   onChange: describeOptions,
 });
 
-for (const id of ["file", "more"]) {
+for (const id of ["file", "more", "more-photos"]) {
   $(id).addEventListener("change", (event) => {
     const files = [...event.target.files];
     // Lets the same file be chosen again.
@@ -598,6 +739,9 @@ for (const input of document.querySelectorAll("input[name=tool]")) {
     describeOptions();
   });
 }
+for (const input of document.querySelectorAll("input[name=strength]")) {
+  input.addEventListener("change", () => { $("shrink-fit").hidden = input.value !== "fit"; });
+}
 for (const input of document.querySelectorAll("input[name=split]")) {
   input.addEventListener("change", () => {
     for (const detail of document.querySelectorAll("#tool-split .detail")) detail.hidden = detail.dataset.for !== input.value;
@@ -611,6 +755,10 @@ for (const button of document.querySelectorAll(".again")) {
     showOptions();
   });
 }
+$("shrink-next").addEventListener("click", () => {
+  const { blob, name } = current.result;
+  open([new File([blob], name, { type: "application/pdf" })], "shrink");
+});
 $("share-open").addEventListener("click", openShare);
 $("changelog-open").addEventListener("click", () => $("changelog").showModal());
 $("changelog").addEventListener("click", (event) => {

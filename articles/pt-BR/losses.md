@@ -1,6 +1,6 @@
 # O que um PDF pode perder ao diminuir, juntar ou dividir
 
-**Resposta curta:** diminuir deve manter tudo, menos parte do detalhe das imagens e qualquer assinatura digital. Juntar e dividir costumam perder mais, porque marcadores, campos de formulário e dados do documento pertencem ao arquivo inteiro, não a uma página.
+**Resposta curta:** diminuir deve manter tudo, menos parte do detalhe das imagens e qualquer assinatura digital. Juntar e dividir costumam perder mais, porque anexos, campos de formulário e marcas de acessibilidade pertencem ao arquivo inteiro, não a uma página.
 
 ## O que cada ferramenta do PageFang mantém
 
@@ -9,8 +9,9 @@
 | Texto, desenhos, tamanho da página | sim | sim | sim | sim |
 | Detalhe das imagens | reduzido | sim | sim | sim |
 | Assinatura digital | não | não | não | não |
-| Marcadores e anexos | sim | sim | não | não |
-| Título e autor | sim | sim | não | não |
+| Marcadores | sim | sim | os das suas páginas | sim, menos os de páginas deixadas de fora |
+| Anexos | sim | sim | não | não |
+| Título e autor | sim | sim | sim | do primeiro arquivo |
 | Formulários editáveis | sim | sim, menos em páginas apagadas | não | não |
 | Marcações de acessibilidade | sim | sim, se nenhuma página for apagada | não | não |
 

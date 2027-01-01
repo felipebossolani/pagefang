@@ -13,6 +13,8 @@ export const Status = Object.freeze({
   LEAN: 8,
   /** The file is signed and the caller did not confirm. Raised here, not by the engine. */
   SIGNED: 9,
+  /** A photo that is damaged or of a kind the engine does not read. */
+  PHOTO: 10,
 });
 
 export const Feature = Object.freeze({
@@ -36,6 +38,9 @@ export const Feature = Object.freeze({
 export const Strength = Object.freeze({ NIBBLE: 0, BITE: 1, DRAIN: 2 });
 
 const CHUNK = 1 << 20;
+
+/** True for the first bytes of a JPEG or a PNG. */
+export const isPhoto = (bytes) => [[0xff, 0xd8, 0xff], [0x89, 0x50, 0x4e, 0x47]].some((start) => start.every((byte, i) => bytes[i] === byte));
 
 export class EngineError extends Error {
   constructor(status) {
@@ -62,6 +67,14 @@ export class Engine {
 
   get memoryBytes() {
     return this.x.memory.buffer.byteLength;
+  }
+
+  /** Turns one JPEG or PNG into the bytes of a PDF with one page. */
+  photo(input) {
+    return this.#session(input, (handle) => {
+      this.#check(this.x.pagefang_photo(handle));
+      return this.#pull(handle);
+    });
   }
 
   /** Reads the document without changing it. */

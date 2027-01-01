@@ -34,10 +34,22 @@ export class Organizer {
   }
 
   /** Shows a document. Failing to draw thumbnails does not stop the tool. */
-  async open(file, total) {
+  open(file, total) {
     this.close();
-    this.file = file;
     this.list = new PageList(total);
+    return this.#show(file);
+  }
+
+  /** The same document with more pages at the end. Order and rotation stay. */
+  extend(file, total) {
+    this.list.extend(total);
+    this.preview?.destroy();
+    this.preview = null;
+    return this.#show(file);
+  }
+
+  async #show(file) {
+    this.file = file;
     this.refresh();
     const token = (this.token = {});
     const preview = await openPreview(file).catch(() => null);

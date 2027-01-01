@@ -29,6 +29,47 @@ export function everyPages(total, size) {
   return Array.from({ length: Math.ceil(total / size) }, (_, i) => span(i * size, Math.min(total, (i + 1) * size) - 1));
 }
 
+/** "4,5" and "MB" become 4500000. Null when it is not a size. Megabytes are counted the strict way. */
+export function parseLimit(text, unit) {
+  if (!/^\d{1,6}([.,]\d{1,3})?$/.test(text.trim())) return null;
+  return Math.round(Number(text.trim().replace(",", ".")) * { KB: 1e3, MB: 1e6 }[unit]) || null;
+}
+
+/**
+ * Cuts a document into parts of at most `limit` bytes, each with as many pages as fit.
+ * `build(pages)` returns the real file for a list of pages: pages share fonts and images, so their
+ * sizes do not simply add up. Returns { parts: [{ pages, bytes, report }] }, or { tooBig: { page, size } }
+ * when one page alone is over the limit.
+ */
+export function fitParts(total, limit, fileSize, build) {
+  const parts = [];
+  let guess = Math.max(1, Math.floor((total * limit) / fileSize));
+  for (let at = 0; at < total; at += guess) {
+    let best = null;
+    let fits = 0;
+    let fails = total - at + 1;
+    let count = Math.min(guess, total - at);
+    let size = 0;
+    while (fits + 1 < fails) {
+      const pages = span(at, at + count - 1);
+      const made = build(pages);
+      size = made.bytes.byteLength;
+      if (size <= limit) {
+        fits = count;
+        best = { pages, ...made };
+      } else {
+        fails = count;
+      }
+      // Grows fast until something fails, then closes in.
+      count = fails > total - at ? Math.min(fits * 2, total - at) : (fits + fails) >> 1;
+    }
+    if (!best) return { tooBig: { page: at, size } };
+    parts.push(best);
+    guess = fits;
+  }
+  return { parts };
+}
+
 const stem = (name) => name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_") || "document";
 
 /** One output per group, named after the pages it holds. Repeated names get a number. */
@@ -45,6 +86,9 @@ export function splitOutputs(fileName, groups) {
     return { name: seen === 1 ? `${base}.pdf` : `${base} (${seen}).pdf`, picks: pages.map((page) => ({ page })) };
   });
 }
+
+/** "IMG 1.jpg" becomes "IMG 1.pdf". */
+export const photoName = (fileName, suffix = "") => `${stem(fileName.replace(/\.(jpe?g|png)$/i, ""))}${suffix}.pdf`;
 
 export const outputName = (fileName, suffix, extension = "pdf") => `${stem(fileName)}-${suffix}.${extension}`;
 
@@ -65,6 +109,14 @@ export class PageList {
 
   turn(chosen) {
     this.#change(this.items.map((item) => (chosen.has(item.page) ? { ...item, turn: (item.turn + 90) % 360 } : item)));
+  }
+
+  /** New pages go to the end. Earlier steps do not know them, so they can no longer be undone. */
+  extend(total) {
+    for (let page = this.total; page < total; page++) this.items = [...this.items, { page, turn: 0 }];
+    this.total = total;
+    this.past = [];
+    this.future = [];
   }
 
   /** The last page cannot be deleted: a PDF needs one. */
@@ -132,10 +184,12 @@ const LOSSES = [
 /** Text keys for what the output cannot keep. Shown before the work starts and again in the result. */
 export function lossesOf(tool, flags, trimmed) {
   if (tool === "organize") return trimmed && flags & Feature.TAGS ? ["loss.tags"] : [];
-  if (tool === "shrink") return [];
-  const keys = LOSSES.filter(([mask]) => flags & mask).map(([, key]) => key);
+  if (tool === "shrink" || tool === "photos") return [];
+  const keys = LOSSES.filter(([mask]) => flags & mask && (trimmed || mask !== Feature.OUTLINES)).map(([, key]) => key);
   if (tool === "merge" && flags & Feature.OUTPUT_INTENT) keys.push("loss.color");
-  return [...keys, "loss.details"];
+  if (flags & Feature.METADATA) keys.push("loss.details");
+  if (tool === "merge") keys.push("loss.titles");
+  return keys;
 }
 
 /** True when everything missing from the output was announced. The last guard against a silent loss. */
@@ -145,7 +199,8 @@ export function lossWasAnnounced(tool, before, after, trimmed) {
   const allowed = {
     organize: trimmed ? Feature.TAGS | fromDeletedPages : 0,
     split: ~(Feature.LAYERS | Feature.OUTPUT_INTENT),
-    merge: ~Feature.LAYERS,
+    merge: ~(Feature.LAYERS | (trimmed ? 0 : Feature.OUTLINES)),
+    photos: 0,
   }[tool];
   return (missing & ~allowed) === 0;
 }

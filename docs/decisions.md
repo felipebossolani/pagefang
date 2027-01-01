@@ -207,3 +207,39 @@ There is no llms.txt: Google says it ignores the file, and no other gain was fou
 
 Search Console and Bing Webmaster Tools report searches with no script on the page. docs/visibility.md lists the
 questions asked by hand each month.
+
+## 32. A size limit never beats the visual check
+
+"Fit a limit" tries Nibble, Bite and Drain in this order and stops at the first file under the limit. There is no
+stronger setting, because anything beyond Drain failed the check on small print. When nothing fits, the page offers
+the smallest copy that passed and says that it is over the limit. 1 MB counts as 1,000,000 bytes: a portal that
+counts 1,048,576 accepts the file too. There is no list of portals, because their limits change with no notice.
+
+## 33. Split by size builds the real files
+
+Pages share fonts and images, so their sizes do not add up. The worker builds candidates, measures them and searches
+for the most pages that fit. Each part is a verified file that was weighed, not an estimate.
+
+## 34. A photo becomes a one-page PDF as soon as it is opened
+
+Every other tool then works with it unchanged. The JPEG data is not decoded and encoded again, so nothing is lost.
+Only the segments that make the picture are copied, which is safer than a list of private data to remove. The page
+has the shape of the photo and fits on A4, because documents get printed. The engine has its own PNG reader of about
+100 lines: the one in the `image` package links every image format and added 84 KB gzipped.
+
+## 35. The browser is the second opinion on photos
+
+The sampled photos are drawn by the browser and compared with their pages drawn by PDF.js. Limits, in levels from
+0 to 255: mean 6, smooth 5, block 25. Highest values for good pages, in Chromium and Firefox: 1.7, 1.1 and 13.7.
+A wrong turn or mirror is refused. Firefox can ignore color profiles when it draws a photo, so a page that differs
+is compared once more without its profile.
+
+## 36. Bookmarks are written again in merge and split
+
+They are read into a flat list, filtered by the pages that stay, and written as one new tree. Then they are read
+back from the output and compared one by one. Named destinations become explicit ones, because the name tables of
+several files cannot be joined safely. Title and author come from the first file: a mix would describe no file.
+
+## 37. What we do not do is on the home page
+
+Each refusal comes with its reason. It is a section, not a page of its own, and tool pages leave it out.

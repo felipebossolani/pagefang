@@ -2,7 +2,7 @@
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-Reduce, une, divide y organiza PDF en el navegador, sin subirlos. El motor está escrito en [Blood](https://github.com/anomalyco/blood) y funciona como WebAssembly.
+Reduce, une, divide y organiza PDF, y convierte fotos en PDF, en el navegador, sin subirlos. El motor está escrito en [Blood](https://github.com/anomalyco/blood) y funciona como WebAssembly.
 
 Antes se llamaba PDFang.
 
@@ -10,18 +10,19 @@ Antes se llamaba PDFang.
 
 **[Abrir PageFang](https://pagefang.com/es/)** · [Ver el video](docs/media/pagefang-es.mp4)
 
-**Estado:** versión inicial. Las cuatro herramientas funcionan, también sin internet. Consulta las [novedades](changelog/es.md).
+**Estado:** versión inicial. Todas las herramientas funcionan, también sin internet. Consulta las [novedades](changelog/es.md).
 
 ![Un PDF cae en la página, dos colmillos lo muerden y pasa de 54,4 MB a 5,6 MB](docs/media/pagefang-es.gif)
 
 ## Qué hace
 
-- **Reducir:** **Mordisco** no cambia ningún píxel. **Mordida** lleva las imágenes a unos 150 dpi. **Hasta la última gota** baja a unos 100 dpi, y las fotos se ven menos nítidas.
+- **Reducir:** **Mordisco** no cambia ningún píxel. **Mordida** lleva las imágenes a unos 150 dpi. **Hasta la última gota** baja a unos 100 dpi, y las fotos se ven menos nítidas. O escribe un límite de tamaño, y usa la fuerza más suave que quepa.
 - **Unir:** varios archivos, en cualquier orden, con las páginas que quieras de cada uno.
-- **Dividir:** tramos elegidos, cada tantas páginas, o un archivo por página en un ZIP.
+- **Dividir:** tramos elegidos, cada tantas páginas, un archivo por página o partes de hasta un tamaño, en un ZIP.
 - **Organizar:** arrastra, gira y elimina páginas, con deshacer y rehacer. Funciona con ratón, pantalla táctil y teclado.
+- **Fotos a PDF:** JPG y PNG, una por página, con la calidad original y sin los datos de lugar y cámara guardados en ellas.
 - El texto, los vectores y las fuentes nunca se convierten en imagen. Se conservan formularios, marcadores, enlaces, adjuntos y etiquetas.
-- Cuando algo no puede pasar al unir o dividir, como marcadores o formularios, la página lo avisa antes de empezar.
+- Cuando algo no puede pasar al unir o dividir, como adjuntos o formularios, la página lo avisa antes de empezar.
 - Antes de ofrecer la descarga, vuelve a leer el archivo nuevo, lo compara con el original y dibuja algunas páginas de ambos. Si algo no coincide, no hay descarga.
 - Los archivos firmados exigen tu confirmación. Los protegidos y dañados se rechazan, con el motivo.
 - El propio navegador impide que la página y sus procesos auxiliares carguen o envíen datos a cualquier otro servidor; esa regla no cubre los enlaces que abres, las extensiones del navegador ni WebRTC.
@@ -42,7 +43,7 @@ Necesitas Node.js 22 o posterior, clang 16 o posterior, wasm-ld y **Blood 0.0.30
 
 ## Números
 
-- Motor: 282 KB con gzip, sin imports de WASM.
+- Motor: 302 KB con gzip, sin imports de WASM.
 - De los 2616 archivos del corpus veraPDF, 2607 pasaron con todas las fuerzas y 9 se rechazaron con motivo (protegidos, dañados o que no son PDF).
 
 Más en [soporte de PDF](docs/pdf-support.md), [mediciones](docs/benchmarks.md) y [decisiones](docs/decisions.md), en inglés.

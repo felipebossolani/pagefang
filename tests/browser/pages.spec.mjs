@@ -46,10 +46,10 @@ test("Should_JoinFilesInOrder_When_Merging", async ({ page }) => {
 
 test("Should_SayWhatIsLeftOut_When_MergingARichDocument", async ({ page }) => {
   await page.setInputFiles("#file", [pdf(fixtures.everything, "rich.pdf"), pdf(report(1), "b.pdf")]);
-  await expect(page.locator("#losses")).toContainText("bookmarks");
+  await expect(page.locator("#losses")).toContainText("form fields");
   await expect(page.locator("#losses")).toContainText("attached files");
   await page.getByRole("button", { name: "Merge", exact: true }).click();
-  await expect(page.locator("#left-out")).toContainText("bookmarks");
+  await expect(page.locator("#left-out")).toContainText("attached files");
   await expect(page.locator("#check-visual")).toContainText("of 5");
 });
 

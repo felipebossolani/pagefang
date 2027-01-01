@@ -1,6 +1,6 @@
 # What a PDF can lose when you compress, merge or split it
 
-**Short answer:** compressing should keep everything except some image detail and any digital signature. Merging and splitting usually lose more, because bookmarks, form fields and document details belong to the whole file, not to a page.
+**Short answer:** compressing should keep everything except some image detail and any digital signature. Merging and splitting usually lose more, because attachments, form fields and accessibility tags belong to the whole file, not to a page.
 
 ## What each PageFang tool keeps
 
@@ -9,8 +9,9 @@
 | Text, drawings, page size | yes | yes | yes | yes |
 | Image detail | reduced | yes | yes | yes |
 | Digital signature | no | no | no | no |
-| Bookmarks and attachments | yes | yes | no | no |
-| Title and author | yes | yes | no | no |
+| Bookmarks | yes | yes | those of its pages | yes, except to pages left out |
+| Attachments | yes | yes | no | no |
+| Title and author | yes | yes | yes | from the first file |
 | Fillable forms | yes | yes, except on deleted pages | no | no |
 | Accessibility tags | yes | yes, unless you delete a page | no | no |
 

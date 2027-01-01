@@ -86,15 +86,15 @@
         <section id="view-empty" class="center">
           <h1 data-i18n="{{heading}}"></h1>
           <p class="lead"><strong data-i18n="privacy"></strong> <a href="#proof" data-i18n="privacy.check"></a></p>
-          <input id="file" type="file" accept="application/pdf,.pdf" multiple class="hidden-label">
-          <label for="file" class="button primary large" data-i18n="drop.button"></label>
+          <input id="file" type="file" accept="application/pdf,.pdf,image/jpeg,image/png" multiple class="hidden-label">
+          <label for="file" class="button primary large" data-i18n="{{button}}"></label>
           <p class="soft drop-hint" data-i18n="drop.title"></p>
         </section>
 
         <section id="view-options" hidden>
           <h2 id="file-name" class="file-name" tabindex="-1"></h2>
           <p id="file-info" class="soft"></p>
-          <fieldset class="tools">
+          <fieldset id="tools" class="tools">
             <legend class="hidden-label" data-i18n="tool.title"></legend>
             <label><input type="radio" name="tool" value="shrink" checked><span data-i18n="tool.shrink"></span></label>
             <label><input type="radio" name="tool" value="merge"><span data-i18n="tool.merge"></span></label>
@@ -115,11 +115,20 @@
             <label class="choice"><input type="radio" name="strength" value="2">
               <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 4H15Q14 25 9.500 37Q5 25 4 4ZM25 4H36Q35 25 30.500 37Q26 25 25 4Z"/></svg>
               <span><strong data-i18n="strength.drain"></strong><small data-i18n="strength.drain.help"></small></span></label>
+            <label class="choice fit"><input type="radio" name="strength" value="fit">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 2H15Q14 17 9.500 24Q5 17 4 2ZM25 2H36Q35 17 30.500 24Q26 17 25 2ZM2 30H38V35H2Z"/></svg>
+              <span><strong data-i18n="strength.fit"></strong><small data-i18n="strength.fit.help"></small></span></label>
+            <div id="shrink-fit" class="detail" hidden>
+              <div class="limit">
+                <label><span data-i18n="limit.label"></span> <input id="shrink-limit" type="text" inputmode="decimal" autocomplete="off" placeholder="5"></label>
+                <label><span class="hidden-label" data-i18n="limit.unit"></span><select id="shrink-unit"><option>MB</option><option>KB</option></select></label>
+              </div>
+            </div>
           </fieldset>
 
           <div id="tool-merge" class="tool" hidden>
             <ol id="merge-list" class="merge-list" data-i18n-label="merge.list"></ol>
-            <input id="more" type="file" accept="application/pdf,.pdf" multiple class="hidden-label">
+            <input id="more" type="file" accept="application/pdf,.pdf,image/jpeg,image/png" multiple class="hidden-label">
             <label for="more" class="button" data-i18n="merge.add"></label>
             <p class="soft" data-i18n="merge.help"></p>
           </div>
@@ -137,10 +146,23 @@
               <label><span data-i18n="split.every.label"></span> <input id="split-size" type="number" min="1" step="1" value="2" inputmode="numeric"></label>
             </div>
             <label class="row"><input type="radio" name="split" value="single"><span data-i18n="split.single"></span></label>
+            <label class="row"><input type="radio" name="split" value="fit"><span data-i18n="split.fit"></span></label>
+            <div class="detail" data-for="fit" hidden>
+              <div class="limit">
+                <label><span data-i18n="limit.label"></span> <input id="split-limit" type="text" inputmode="decimal" autocomplete="off" placeholder="5"></label>
+                <label><span class="hidden-label" data-i18n="limit.unit"></span><select id="split-unit"><option>MB</option><option>KB</option></select></label>
+              </div>
+              <small data-i18n="split.fit.help"></small>
+            </div>
           </fieldset>
 
           <div id="tool-organize" class="tool" hidden>
-            <p class="soft" data-i18n="organize.help"></p>
+            <p id="organize-help" class="soft" data-i18n="organize.help"></p>
+            <div id="photos-add" hidden>
+              <p class="soft" data-i18n="photos.help"></p>
+              <input id="more-photos" type="file" accept="image/jpeg,image/png" multiple class="hidden-label">
+              <label for="more-photos" class="button" data-i18n="photos.add"></label>
+            </div>
             <div class="page-tools" role="toolbar" data-i18n-label="tool.organize">
               <button type="button" class="button" id="page-turn" data-i18n="organize.turn"></button>
               <button type="button" class="button" id="page-delete" data-i18n="organize.delete"></button>
@@ -173,8 +195,10 @@
           <h2 id="result-title" class="numbers" tabindex="-1"></h2>
           <p id="result-body" class="result-body"></p>
           <p id="result-images" class="soft"></p>
+          <p id="result-limit" class="notice" hidden></p>
           <div class="actions">
             <a id="download" class="button primary large"></a>
+            <button id="shrink-next" class="button large" data-i18n="action.shrinkNext" hidden></button>
             <button class="button large again"></button>
             <button id="share-open" class="button large" data-i18n="share.open" hidden></button>
             <button class="button large other-file" data-i18n="file.other"></button>
@@ -253,6 +277,20 @@
       </div>
     </section>
 
+    <!-- home -->
+    <section id="limits" class="story" aria-labelledby="limits-title">
+      <h2 id="limits-title" data-i18n="limits.title"></h2>
+      <dl class="limits">
+        <div><dt data-i18n="limits.office"></dt><dd data-i18n="limits.office.why"></dd></div>
+        <div><dt data-i18n="limits.ocr"></dt><dd data-i18n="limits.ocr.why"></dd></div>
+        <div><dt data-i18n="limits.ai"></dt><dd data-i18n="limits.ai.why"></dd></div>
+        <div><dt data-i18n="limits.sign"></dt><dd data-i18n="limits.sign.why"></dd></div>
+        <div><dt data-i18n="limits.password"></dt><dd data-i18n="limits.password.why"></dd></div>
+        <div><dt data-i18n="limits.account"></dt><dd data-i18n="limits.account.why"></dd></div>
+      </dl>
+    </section>
+    <!-- /home -->
+
     <section id="about" class="story" aria-labelledby="about-title">
       <h2 id="about-title" data-i18n="about.title"></h2>
       <div>
@@ -277,6 +315,7 @@
             <li><a data-i18n-href="path.merge" data-i18n="map.merge"></a></li>
             <li><a data-i18n-href="path.split" data-i18n="map.split"></a></li>
             <li><a data-i18n-href="path.organize" data-i18n="map.organize"></a></li>
+            <li><a data-i18n-href="path.photos" data-i18n="map.photos"></a></li>
           </ul>
         </div>
         <div>

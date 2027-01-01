@@ -2,6 +2,15 @@
 
 O PageFang segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começar com 0, tudo ainda pode mudar.
 
+## 0.3.0 (2027-01-01)
+
+- Diminuir agora cabe em um limite: escreva o tamanho máximo permitido, e ele usa a força mais suave que chegar lá. Se as páginas fossem ficar difíceis de ler, ele avisa e para antes disso.
+- Dividir agora faz partes de até um tamanho, como 5 MB cada.
+- Fotos viram PDF. Cada JPG ou PNG é uma página, com a qualidade original, sem o local, a data e a câmera gravados nela. Também dá para juntar fotos com PDFs.
+- Juntar e dividir mantêm marcadores, título e autor.
+- Depois de criar um PDF, um botão já leva para Diminuir.
+- Nova seção sobre o que o PageFang não faz, e por quê.
+
 ## 0.2.0 (2027-01-01)
 
 - Uma página para cada ferramenta: diminuir, juntar, dividir e organizar, com passo a passo e respostas. A ferramenta funciona ali mesmo.

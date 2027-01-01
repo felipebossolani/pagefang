@@ -1,6 +1,6 @@
 # Qué puede perder un PDF al comprimirlo, unirlo o dividirlo
 
-**Respuesta corta:** comprimir debería conservar todo, menos parte del detalle de las imágenes y cualquier firma digital. Unir y dividir suelen perder más, porque los marcadores, los campos de formulario y los datos del documento pertenecen al archivo entero, no a una página.
+**Respuesta corta:** comprimir debería conservar todo, menos parte del detalle de las imágenes y cualquier firma digital. Unir y dividir suelen perder más, porque los adjuntos, los campos de formulario y las etiquetas de accesibilidad pertenecen al archivo entero, no a una página.
 
 ## Qué conserva cada herramienta de PageFang
 
@@ -9,8 +9,9 @@
 | Texto, dibujos, tamaño de página | sí | sí | sí | sí |
 | Detalle de las imágenes | reducido | sí | sí | sí |
 | Firma digital | no | no | no | no |
-| Marcadores y adjuntos | sí | sí | no | no |
-| Título y autor | sí | sí | no | no |
+| Marcadores | sí | sí | los de sus páginas | sí, salvo los de páginas que quedan fuera |
+| Adjuntos | sí | sí | no | no |
+| Título y autor | sí | sí | sí | del primer archivo |
 | Formularios rellenables | sí | sí, salvo en páginas eliminadas | no | no |
 | Etiquetas de accesibilidad | sí | sí, si no eliminas páginas | no | no |
 

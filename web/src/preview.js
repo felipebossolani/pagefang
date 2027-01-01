@@ -3,6 +3,7 @@ import { Strength } from "./engine.js";
 
 const VENDOR = new URL("../vendor/pdfjs/", import.meta.url);
 const MAX_PIXELS = 16_000_000;
+const MAX_PHOTO_PIXELS = 4_000_000;
 const CHECK_DPI = 144;
 const BLOCK = 8;
 
@@ -17,6 +18,8 @@ export const TOLERANCE = Object.freeze({
   [Strength.NIBBLE]: { pixel: 2, mean: 2, smooth: 2, block: 2 },
   [Strength.BITE]: { pixel: 255, mean: 5, smooth: 2.5, block: 20 },
   [Strength.DRAIN]: { pixel: 255, mean: 8.5, smooth: 4.2, block: 30 },
+  /** A photo drawn by the browser against its page drawn by PDF.js: two ways of scaling and of handling color. */
+  photo: { pixel: 255, mean: 6, smooth: 5, block: 25 },
 });
 
 let library;
@@ -60,6 +63,62 @@ export async function renderPage(pdf, number, dpi, turn = 0) {
   await page.render({ canvas, canvasContext, viewport, background: "#ffffff" }).promise;
   page.cleanup();
   return canvas;
+}
+
+/** The same page with its color profile switched off, or null when it has none. */
+async function withoutProfile(page) {
+  const bytes = new Uint8Array(await page.arrayBuffer());
+  const from = "/ColorSpace[/ICCBased 6 0 R]";
+  // The engine writes this before the picture, and a name of the same length keeps every offset right.
+  const at = new TextDecoder("latin1").decode(bytes.subarray(0, 4096)).indexOf(from);
+  if (at < 0) return null;
+  const components = /\/N 1\//.test(new TextDecoder("latin1").decode(bytes)) ? "/DeviceGray" : "/DeviceRGB";
+  bytes.set(new TextEncoder().encode(`/ColorSpace${components}`.padEnd(from.length)), at);
+  return new Blob([bytes]);
+}
+
+/**
+ * Compares a photo, as the browser shows it, with the one-page PDF made from it. Returns { ok, ...difference }.
+ * Firefox can ignore color profiles when it draws a photo, and PDF.js never does. Then the colors
+ * differ although the picture is the same, so the page is compared once more without its profile.
+ */
+export async function comparePhoto(photo, page) {
+  const picture = new Image();
+  const url = URL.createObjectURL(photo);
+  picture.src = url;
+  try {
+    await picture.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  const verdict = await comparePicture(picture, page);
+  if (verdict.ok) return verdict;
+  const plain = await withoutProfile(page);
+  return plain ? comparePicture(picture, plain) : verdict;
+}
+
+async function comparePicture(picture, page) {
+  const { pdf, destroy } = await openPreview(page);
+  try {
+    const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 });
+    // Close to one pixel per photo pixel, where the two ways of scaling agree the most.
+    const scale = Math.min(picture.naturalWidth / width, Math.sqrt(MAX_PHOTO_PIXELS / (width * height)));
+    const drawn = await renderPage(pdf, 1, 72 * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = drawn.width;
+    canvas.height = drawn.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingQuality = "high";
+    // The page rarely has a whole number of pixels, and both must leave the same sliver at the edge.
+    context.drawImage(picture, 0, 0, width * scale, height * scale);
+    const sameShape = Math.abs((picture.naturalWidth * height) / (picture.naturalHeight * width) - 1) < 0.02;
+    const difference = measureDifference(pixelsOf(canvas), pixelsOf(drawn), drawn.width, drawn.height);
+    return { ok: sameShape && Object.keys(TOLERANCE.photo).every((key) => difference[key] <= TOLERANCE.photo[key]), ...difference };
+  } finally {
+    destroy();
+  }
 }
 
 /** Some privacy settings return made-up pixels. Then a comparison would prove nothing. */

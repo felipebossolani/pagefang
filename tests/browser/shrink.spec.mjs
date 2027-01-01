@@ -229,7 +229,7 @@ test.describe("offline", () => {
   });
 });
 
-for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-BR", "Escolher PDF"], ["es/", "es", "Elegir PDF"]]) {
+for (const [folder, lang, text] of [["", "en", "Choose PDF or photos"], ["pt-br/", "pt-BR", "Escolher PDF ou fotos"], ["es/", "es", "Elegir PDF o fotos"]]) {
   test(`Should_ServeACompletePage_When_LanguageIs_${lang}`, async ({ page, request, baseURL }) => {
     const site = "https://pagefang.com/";
     const html = await (await request.get(folder || "./")).text();

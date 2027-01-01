@@ -55,7 +55,7 @@ const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "
 const site = "https://pagefang.com/";
 const repository = "https://github.com/felipebossolani/pagefang";
 const LANGUAGES = [{ lang: "en", locale: "en_US" }, { lang: "pt-BR", locale: "pt_BR" }, { lang: "es", locale: "es_ES" }];
-const TOOLS = ["shrink", "merge", "split", "organize"];
+const TOOLS = ["shrink", "merge", "split", "organize", "photos"];
 // The day each article was last checked against the product.
 const ARTICLES = { upload: "2027-01-01", ghostscript: "2027-01-01", losses: "2027-01-01" };
 
@@ -110,12 +110,12 @@ await Promise.all(LANGUAGES.flatMap((language) => {
   const { lang } = language;
   const messages = texts[lang];
   const url = (key) => site + messages[key];
-  const home = { tool: "", heading: "tagline", title: messages["meta.title"], description: messages["meta.description"], page: messages["path.home"] && lang };
+  const home = { tool: "", heading: "tagline", button: "drop.button", title: messages["meta.title"], description: messages["meta.description"], page: messages["path.home"] && lang };
   return [
-    writePage(appPage.replace(/ *<!-- guide -->[^]*<!-- \/guide -->\n\n/, ""), language, "path.home", home,
+    writePage(appPage.replace(/ *<!-- guide -->[^]*<!-- \/guide -->\n\n/, "").replace(/ *<!-- \/?home -->\n/g, ""), language, "path.home", home,
       { changelogs, alternates: alternates("path.home"), data: appData(messages, url("path.home"), lang) }),
-    ...TOOLS.map((tool) => writePage(appPage.replace(/ *<!-- \/?guide -->\n/g, "").replaceAll("{{tool}}", tool), language, `path.${tool}`,
-      { heading: `guide.${tool}.title`, title: messages[`guide.${tool}.meta`], description: messages[`guide.${tool}.description`], page: lang },
+    ...TOOLS.map((tool) => writePage(appPage.replace(/ *<!-- home -->[^]*<!-- \/home -->\n\n/, "").replace(/ *<!-- \/?guide -->\n/g, "").replaceAll("{{tool}}", tool), language, `path.${tool}`,
+      { button: tool === "photos" ? "drop.button.photos" : "drop.button", heading: `guide.${tool}.title`, title: messages[`guide.${tool}.meta`], description: messages[`guide.${tool}.description`], page: lang },
       { changelogs, alternates: alternates(`path.${tool}`), data: appData(messages, url(`path.${tool}`), lang) })),
     ...Object.keys(ARTICLES).map(async (name) => {
       const markdown = await read(`articles/${lang}/${name}.md`);

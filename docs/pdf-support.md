@@ -1,6 +1,6 @@
 # PDF support
 
-State after stage 3: Shrink, Merge, Split and Organize.
+State of version 0.3.0: Shrink, Merge, Split, Organize and photos to PDF.
 
 ## Kept
 
@@ -25,7 +25,9 @@ JavaScript (never run), signature fields, signed revisions (`/ByteRange`) and PD
 | | Shrink | Organize | Split | Merge |
 |---|---|---|---|---|
 | Page content, size, rotation, annotations | kept | kept | kept | kept |
-| Bookmarks, attachments, metadata, page labels | kept | kept | left out | left out |
+| Bookmarks | kept | kept | those that lead to the pages of each part | kept, except to pages left out |
+| Title, author and dates | kept | kept | kept | taken from the first file |
+| Attachments, XMP metadata, page labels | kept | kept | left out | left out |
 | Form fields | kept | kept, except on deleted pages | shown, not fillable | shown, not fillable |
 | Accessibility tags | kept | kept, unless a page is deleted | left out | left out |
 | Layers | kept | kept | kept | kept from one file; two are refused |
@@ -33,6 +35,16 @@ JavaScript (never run), signature fields, signed revisions (`/ByteRange`) and PD
 
 Everything left out is announced before the work starts. Links to pages that are not in the output stop
 working, and so do links that use names after a merge or a split.
+
+A bookmark that leads to a page outside the output goes away, unless it holds one that stays. Then only
+its title stays. Bookmarks that open a web address keep it.
+
+## Photos
+
+JPEG: 8-bit gray or color, baseline or progressive. The picture data is copied byte for byte. The color profile
+stays, and the EXIF orientation becomes part of the page. EXIF, comments, previews and anything after the picture
+(such as the video of a motion photo) are left out. PNG: every bit depth and color type, not interlaced. Pixels are
+stored without loss, and transparent parts turn white. Refused: CMYK, interlaced PNG, and damaged files.
 
 ## Images in Bite and Drain
 

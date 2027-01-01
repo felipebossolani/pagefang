@@ -61,6 +61,13 @@ for (const tool of ["shrink", "merge", "split", "organize"]) {
   });
 }
 
+test("Should_SayWhatItDoesNotDo_When_OpeningTheHomePage", async ({ page }) => {
+  await expect(page.locator("#limits dt")).toHaveCount(6);
+  for (const reason of await page.locator("#limits dd").allTextContents()) expect(reason.length).toBeGreaterThan(40);
+  await page.goto("merge-pdf/");
+  await expect(page.locator("#limits")).toHaveCount(0);
+});
+
 test("Should_TranslateTextAndLinks_When_LanguageChangesOnAToolPage", async ({ page, baseURL }) => {
   await page.goto("merge-pdf/");
   await page.waitForSelector("html[data-ready]");

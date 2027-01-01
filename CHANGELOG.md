@@ -2,6 +2,15 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
+## 0.3.0 (2027-01-01)
+
+- Shrink can fit a limit: type the largest size allowed and it uses the gentlest strength that gets there. If the pages would become hard to read, it says so and stops before that.
+- Split can make parts up to a size, such as 5 MB each.
+- Photos become a PDF. Each JPG or PNG is a page, in full quality, without the place, date and camera stored in it. Photos and PDFs can also be merged together.
+- Merge and split keep bookmarks, title and author.
+- After creating a PDF, one button takes it to Shrink.
+- New section on what PageFang does not do, and why.
+
 ## 0.2.0 (2027-01-01)
 
 - A page for each tool: compress, merge, split and organize, with steps and answers. The tool works right there.

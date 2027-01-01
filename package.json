@@ -1,8 +1,8 @@
 {
   "name": "pagefang",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Shrink, merge, split and organize PDF files in the browser without uploading them.",
+  "description": "Shrink, merge, split and organize PDF files, and turn photos into PDF, in the browser without uploading them.",
   "license": "MIT",
   "author": "Felipe Bossolani",
   "type": "module",
