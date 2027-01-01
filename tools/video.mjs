@@ -1,5 +1,6 @@
 // Records the demo video from the real page: node tools/video.mjs [en|pt-BR|es]
-// Needs ffmpeg and a built dist/. The page runs in real time; waiting is sped up afterwards.
+// Needs ffmpeg and a built dist/. Movements are recorded in slow motion and sped up afterwards, which
+// keeps them smooth on a busy machine. The time the engine and the checks take is shortened too.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,15 +15,18 @@ const { chromium } = await import("@playwright/test");
 
 const language = process.argv[2] ?? "pt-BR";
 const script = {
-  en: { folder: "", file: "castles-by-moonlight.pdf", second: "contract.pdf", bite: "Drop a heavy PDF.", work: "It shrinks inside your browser.", compare: "Judge the quality before you download.", offline: "Internet off. It still works.", by: "by @felipebossolani", made: "Open source. Written in Blood." },
-  "pt-BR": { folder: "pt-br/", file: "castelos-ao-luar.pdf", second: "contrato.pdf", bite: "Solte um PDF pesado.", work: "Ele encolhe dentro do seu navegador.", compare: "Veja a qualidade antes de baixar.", offline: "Internet desligada. Continua funcionando.", by: "por @felipebossolani", made: "Open source. Escrito em Blood." },
-  es: { folder: "es/", file: "castillos-bajo-la-luna.pdf", second: "contrato.pdf", bite: "Suelta un PDF pesado.", work: "Se reduce dentro de tu navegador.", compare: "Mira la calidad antes de descargar.", offline: "Internet apagado. Sigue funcionando.", by: "por @felipebossolani", made: "Código abierto. Escrito en Blood." },
+  en: { folder: "", file: "castles-by-moonlight.pdf", second: "contract.pdf", bite: "Drop a heavy PDF.", work: "It shrinks inside your browser.", compare: "Judge the quality before you download.", offline: "Internet off. Now turn and delete pages.", by: "by @felipebossolani", made: "Shrink, merge, split, organize. Open source, written in Blood." },
+  "pt-BR": { folder: "pt-br/", file: "castelos-ao-luar.pdf", second: "contrato.pdf", bite: "Solte um PDF pesado.", work: "Ele encolhe dentro do seu navegador.", compare: "Veja a qualidade antes de baixar.", offline: "Internet desligada. Agora gire e apague páginas.", by: "por @felipebossolani", made: "Diminua, junte, divida, organize. Open source, escrito em Blood." },
+  es: { folder: "es/", file: "castillos-bajo-la-luna.pdf", second: "contrato.pdf", bite: "Suelta un PDF pesado.", work: "Se reduce dentro de tu navegador.", compare: "Mira la calidad antes de descargar.", offline: "Sin internet. Ahora gira y elimina páginas.", by: "por @felipebossolani", made: "Reduce, une, divide, organiza. Open source, escrito en Blood." },
 }[language];
 if (!script) throw new Error(`unknown language ${language}`);
 
 const FPS = 60;
 const port = { en: 4191, "pt-BR": 4192, es: 4193 }[language];
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const SLOW = 5;
+// Everything scripted plays this much faster than it was timed.
+const TEMPO = 1.2;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms * SLOW));
 const work = await mkdtemp(path.join(tmpdir(), "pdfang-video-"));
 const media = path.join(root, "docs/media");
 await mkdir(media, { recursive: true });
@@ -35,6 +39,8 @@ try {
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, colorScheme: "dark", locale: language, serviceWorkers: "allow" });
   const page = await context.newPage();
+  // Slow motion on a busy machine can pass the default 30 s.
+  page.setDefaultTimeout(240_000);
   await page.goto(`http://localhost:${port}/${script.folder}`);
   await page.waitForSelector("html[data-ready]");
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -94,12 +100,12 @@ try {
     const from = at;
     const start = Date.now();
     for (let p = 0; p < 1; ) {
-      p = Math.min(1, (Date.now() - start) / ms);
+      p = Math.min(1, (Date.now() - start) / (ms * SLOW));
       const ease = p * p * (3 - 2 * p);
       at = [from[0] + (to[0] - from[0]) * ease, from[1] + (to[1] - from[1]) * ease - Math.sin(p * Math.PI) * 24];
       await move(...at);
       await each(p);
-      await sleep(8);
+      await sleep(2);
     }
   }
   const middle = async (selector) => {
@@ -108,10 +114,24 @@ try {
   };
   async function click(selector, ms) {
     await glide(await middle(selector), ms);
+    // The target can still be moving: aim again until it rests.
+    for (let to = await middle(selector); Math.hypot(to[0] - at[0], to[1] - at[1]) > 2; to = await middle(selector)) await glide(to, 60);
     await sleep(90);
     await page.mouse.down();
     await sleep(60);
     await page.mouse.up();
+  }
+  async function scrollTo(selector, block, ms) {
+    const [from, to] = await page.evaluate(([target, edge]) => {
+      const box = document.querySelector(target).getBoundingClientRect();
+      const top = scrollY + box.top - (edge === "center" ? (innerHeight - box.height) / 2 : 0);
+      return [scrollY, Math.max(0, Math.min(top, document.documentElement.scrollHeight - innerHeight))];
+    }, [selector, block]);
+    const start = Date.now();
+    for (let p = 0; p < 1; ) {
+      p = Math.min(1, (Date.now() - start) / (ms * SLOW));
+      await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), from + (to - from) * p * p * (3 - 2 * p));
+    }
   }
   const caption = (text) => page.evaluate((value) => window.demo.caption(value), text);
   async function dropFile(file, ms) {
@@ -139,6 +159,8 @@ try {
   const frames = [];
   const writes = [];
   const session = await context.newCDPSession(page);
+  await session.send("Animation.enable");
+  await session.send("Animation.setPlaybackRate", { playbackRate: 1 / SLOW });
   session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
     session.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
     const file = path.join(work, `${String(frames.length).padStart(5, "0")}.jpg`);
@@ -149,26 +171,31 @@ try {
   await session.send("Page.startScreencast", { format: "jpeg", quality: 95, maxWidth: 1920, maxHeight: 1080 });
 
   const marks = [];
-  const speed = (value) => marks.push({ time: Date.now() / 1000, value });
+  // 1 is the speed a viewer sees, 0 leaves a part out, and `fit` makes a part last that many seconds.
+  const speed = (value) => marks.push({ time: Date.now() / 1000, value: value * SLOW * TEMPO });
+  const fit = (seconds) => marks.push({ time: Date.now() / 1000, seconds });
 
   // The heavy file goes in.
   speed(1);
   await caption(script.bite);
-  await sleep(900);
-  await dropFile(files.first, 1100);
+  await sleep(700);
+  await dropFile(files.first, 900);
   await caption(null);
-  await sleep(850);
-  await click("#start", 500);
+  await sleep(500);
+  await scrollTo("#start", "center", 450);
+  await click("#start", 400);
+  await page.waitForSelector("#view-work:not([hidden])");
+  await page.evaluate(() => scrollTo(0, 0));
   await caption(script.work);
   await page.waitForFunction(() => document.querySelector("#progress").value > 0.02);
-  speed(1.6);
-  await page.waitForFunction(() => document.querySelector("#progress").value === 1 || !document.querySelector("#progress").hasAttribute("value"), null, { timeout: 90_000 });
-  speed(6);
-  await page.waitForSelector("#compare canvas", { timeout: 90_000 });
+  fit(3);
+  await page.waitForFunction(() => document.querySelector("#progress").value === 1 || !document.querySelector("#progress").hasAttribute("value"), null, { timeout: 240_000 });
+  fit(0.7);
+  await page.waitForSelector("#compare canvas", { timeout: 240_000 });
   speed(1);
   await caption(null);
   await glide([1130, 420], 500);
-  await sleep(1500);
+  await sleep(1100);
 
   // Before and after, on a page with a picture and text.
   speed(0);
@@ -176,14 +203,13 @@ try {
   await sleep(900);
   speed(1);
   await caption(script.compare);
-  await page.evaluate(() => document.querySelector(".compare-controls").scrollIntoView({ behavior: "smooth", block: "start" }));
-  await sleep(750);
+  await scrollTo(".compare-controls", "start", 500);
   const slider = await page.locator("#slider").boundingBox();
   const along = (share) => [slider.x + 8 + (slider.width - 16) * share, slider.y + slider.height / 2];
   await glide(along(0.5), 400);
   await page.mouse.down();
-  await glide(along(0.95), 650);
-  await glide(along(0.15), 850);
+  await glide(along(0.95), 550);
+  await glide(along(0.15), 700);
   await page.mouse.up();
   await sleep(200);
 
@@ -199,20 +225,39 @@ try {
   await caption(script.offline);
   await sleep(300);
   speed(1);
-  await sleep(1000);
-  await dropFile(files.second, 700);
-  await sleep(250);
+  await sleep(600);
+  await dropFile(files.second, 600);
+  await click(".tools label:nth-of-type(4)", 350);
+  speed(0);
+  await page.waitForFunction(() => [...document.querySelectorAll("#page-grid canvas")].filter((canvas) => canvas.width > 0).length >= 4);
+  await page.evaluate(() => document.querySelector("#tool-organize").scrollIntoView({ block: "start" }));
+  await sleep(300);
+  speed(1);
+  await click("[data-page='2'] button", 400);
+  await click("#page-turn", 400);
+  await sleep(350);
+  await click("[data-page='2'] button", 300);
+  await click("[data-page='3'] button", 250);
+  await click("#page-delete", 400);
+  await sleep(350);
+  speed(0);
+  await caption(null);
+  await page.evaluate(() => document.querySelector("#start").scrollIntoView({ block: "center" }));
+  await sleep(400);
+  speed(1);
   await click("#start", 350);
-  await page.waitForSelector("#compare canvas", { timeout: 90_000 });
+  fit(0.7);
+  await page.waitForSelector("#view-result:not([hidden])", { timeout: 240_000 });
+  speed(1);
   await glide([1130, 420], 300);
-  await sleep(1100);
+  await sleep(900);
   await page.evaluate(() => window.demo.end());
-  await sleep(2600);
+  await sleep(2200);
   const end = Date.now() / 1000;
   await session.send("Page.stopScreencast");
   await Promise.all(writes);
 
-  const parts = marks.map((mark, i) => ({ from: mark.time, to: marks[i + 1]?.time ?? end, value: mark.value })).filter(({ value }) => value);
+  const parts = marks.map((mark, i) => ({ from: mark.time, to: marks[i + 1]?.time ?? end, value: mark.seconds ? ((marks[i + 1]?.time ?? end) - mark.time) / mark.seconds : mark.value })).filter(({ value }) => value);
   const length = parts.reduce((sum, { from, to, value }) => sum + (to - from) / value, 0);
   const list = [];
   frames.forEach((frame, i) => {
