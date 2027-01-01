@@ -4,7 +4,7 @@
 /// chunks, so neither side ever needs a second full-size buffer. The order is:
 /// new, push..., open, then round_trip, or shrink_start, shrink_step..., finish, or
 /// attach..., then pick... and assemble as many times as needed.
-namespace pdfang
+namespace pagefang
 
 pub const OK: u32 = 0
 pub const ERR_ENCRYPTED: u32 = 1
@@ -29,7 +29,7 @@ pub struct Session {
     priv report: Report,
     priv opened: Option<Opened>,
     priv job: Option<Job>,
-    /// Filled by the first `pdfang_attach` or `pdfang_pick`, which end the use of `opened`.
+    /// Filled by the first `pagefang_attach` or `pagefang_pick`, which end the use of `opened`.
     priv shelf: Shelf,
     priv picks: Vec<Pick>,
     priv result: Report,
@@ -62,8 +62,8 @@ pub fn write_verified(
     out
 }
 
-@export("pdfang_new")
-pub fn pdfang_new(size: u32) -> u64 {
+@export("pagefang_new")
+pub fn pagefang_new(size: u32) -> u64 {
     if size.to_u64() > pdf.MAX_FILE_SIZE { return 0 }
     let session = Session {
         input: Vec.with_capacity<u8>(size.to_u64()),
@@ -81,8 +81,8 @@ pub fn pdfang_new(size: u32) -> u64 {
     }
 }
 
-@export("pdfang_push")
-pub fn pdfang_push(handle: u64, chunk: [u8]) -> u32 {
+@export("pagefang_push")
+pub fn pagefang_push(handle: u64, chunk: [u8]) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s =>
         if s.input.len() + chunk.len() > pdf.MAX_FILE_SIZE {
             ERR_LIMIT
@@ -94,8 +94,8 @@ pub fn pdfang_push(handle: u64, chunk: [u8]) -> u32 {
 }
 
 /// Parses the file and fills the report. Nothing is changed yet.
-@export("pdfang_open")
-pub fn pdfang_open(handle: u64) -> u32 {
+@export("pagefang_open")
+pub fn pagefang_open(handle: u64) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_open(mut s) } ?? ERR_SESSION
 }
 
@@ -110,8 +110,8 @@ priv fn run_open(mut s: Session) -> u32 {
 }
 
 /// Rewrites without changing anything. Used to test the writer on its own.
-@export("pdfang_round_trip")
-pub fn pdfang_round_trip(handle: u64) -> u32 {
+@export("pagefang_round_trip")
+pub fn pagefang_round_trip(handle: u64) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_round_trip(mut s) } ?? ERR_SESSION
 }
 
@@ -128,8 +128,8 @@ priv fn run_round_trip(mut s: Session) -> u32 {
 }
 
 /// `strength`: 0 lossless, 1 about 150 dpi, 2 about 100 dpi.
-@export("pdfang_shrink_start")
-pub fn pdfang_shrink_start(handle: u64, strength: u32) -> u32 {
+@export("pagefang_shrink_start")
+pub fn pagefang_shrink_start(handle: u64, strength: u32) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_shrink_start(mut s, strength) } ?? ERR_SESSION
 }
 
@@ -149,9 +149,9 @@ priv fn run_shrink_start(mut s: Session, code: u32) -> u32 {
     status
 }
 
-/// Handles one stream. `pdfang_report` fields 4 and 5 give the progress.
-@export("pdfang_shrink_step")
-pub fn pdfang_shrink_step(handle: u64) -> u32 {
+/// Handles one stream. `pagefang_report` fields 4 and 5 give the progress.
+@export("pagefang_shrink_step")
+pub fn pagefang_shrink_step(handle: u64) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_shrink_step(mut s) } ?? ERR_SESSION
 }
 
@@ -168,8 +168,8 @@ priv fn run_shrink_step(mut s: Session) -> u32 {
 }
 
 /// Writes and verifies the smaller file, or reports that it is already lean.
-@export("pdfang_shrink_finish")
-pub fn pdfang_shrink_finish(handle: u64) -> u32 {
+@export("pagefang_shrink_finish")
+pub fn pagefang_shrink_finish(handle: u64) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_shrink_finish(mut s) } ?? ERR_SESSION
 }
 
@@ -215,8 +215,8 @@ priv fn start_shelf(mut s: Session) -> u32 {
 }
 
 /// Adds the open document of `other` as the next source and ends that session.
-@export("pdfang_attach")
-pub fn pdfang_attach(handle: u64, other: u64) -> u32 {
+@export("pagefang_attach")
+pub fn pagefang_attach(handle: u64, other: u64) -> u32 {
     if handle == other { return ERR_SESSION }
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return ERR_SESSION }
     let status = start_shelf(mut s)
@@ -231,8 +231,8 @@ pub fn pdfang_attach(handle: u64, other: u64) -> u32 {
 }
 
 /// Adds one page to the next output. Pages count from 0; `turn` is 0, 90, 180 or 270.
-@export("pdfang_pick")
-pub fn pdfang_pick(handle: u64, source: u32, page: u32, turn: u32) -> u32 {
+@export("pagefang_pick")
+pub fn pagefang_pick(handle: u64, source: u32, page: u32, turn: u32) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s =>
         let status = start_shelf(mut s)
         if status == OK { s.picks.push(Pick { source, page, turn }) }
@@ -242,8 +242,8 @@ pub fn pdfang_pick(handle: u64, source: u32, page: u32, turn: u32) -> u32 {
 
 /// Writes and verifies a document with the picked pages, and clears the picks.
 /// `keep` is 1 to keep the document around the pages, which needs a single source.
-@export("pdfang_assemble")
-pub fn pdfang_assemble(handle: u64, keep: u32) -> u32 {
+@export("pagefang_assemble")
+pub fn pagefang_assemble(handle: u64, keep: u32) -> u32 {
     std.hot.try_with_box_mut<Session, u32>(handle) { mut s => run_assemble(mut s, keep == 1u32) } ?? ERR_SESSION
 }
 
@@ -261,14 +261,14 @@ priv fn run_assemble(mut s: Session, keep: bool) -> u32 {
     }
 }
 
-@export("pdfang_output_len")
-pub fn pdfang_output_len(handle: u64) -> u32 {
+@export("pagefang_output_len")
+pub fn pagefang_output_len(handle: u64) -> u32 {
     std.hot.try_with_box<Session, u32>(handle) { s => s.output.len().to_u32() } ?? 0
 }
 
 /// Copies output bytes starting at `at` and returns how many were copied.
-@export("pdfang_pull")
-pub fn pdfang_pull(handle: u64, at: u32, mut dst: [u8]) -> u32 {
+@export("pagefang_pull")
+pub fn pagefang_pull(handle: u64, at: u32, mut dst: [u8]) -> u32 {
     // Taken out and put back: a box callback may not write to the caller's `dst`.
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return 0 }
     let from = std.num.min<u64>(at.to_u64(), s.output.len())
@@ -282,8 +282,8 @@ pub fn pdfang_pull(handle: u64, at: u32, mut dst: [u8]) -> u32 {
 /// total, 6 images, 7 images changed, 8 image bytes before, 9 after, 10 merged objects,
 /// 11 number of the page whose images changed the most (0 when none did), 12 pages and
 /// 13 feature flags of the last assembled output.
-@export("pdfang_report")
-pub fn pdfang_report(handle: u64, field: u32) -> u32 {
+@export("pagefang_report")
+pub fn pagefang_report(handle: u64, field: u32) -> u32 {
     std.hot.try_with_box<Session, u32>(handle) { s => read_field(s, field) } ?? 0
 }
 
@@ -313,7 +313,7 @@ priv fn read_field(s: Session, field: u32) -> u32 {
     0
 }
 
-@export("pdfang_drop")
-pub fn pdfang_drop(handle: u64) -> u32 {
+@export("pagefang_drop")
+pub fn pagefang_drop(handle: u64) -> u32 {
     if std.hot.try_box_drop<Session>(handle) { OK } else { ERR_SESSION }
 }

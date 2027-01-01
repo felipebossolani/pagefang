@@ -27,7 +27,7 @@ const SLOW = 5;
 // Everything scripted plays this much faster than it was timed.
 const TEMPO = 1.2;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms * SLOW));
-const work = await mkdtemp(path.join(tmpdir(), "pdfang-video-"));
+const work = await mkdtemp(path.join(tmpdir(), "pagefang-video-"));
 const media = path.join(root, "docs/media");
 await mkdir(media, { recursive: true });
 const server = spawn(process.execPath, [path.join(root, "tools/serve.mjs"), String(port)], { stdio: "ignore" });
@@ -65,8 +65,8 @@ try {
     const end = add("demo-end", { position: "fixed", inset: 0, zIndex: 80, background: "#0c090a", visibility: "hidden" });
     const jaw = document.querySelector(".jaw").cloneNode(true);
     jaw.id = "demo-jaw";
-    Object.assign(jaw.style, { position: "absolute", left: "190px", top: "44px", width: "900px", animation: "none", transition: "transform 200ms ease-in", transform: "translateY(-50px)" });
-    end.innerHTML = `<div data-css="position:absolute;left:110px;right:110px;top:300px;bottom:0;padding-top:128px;background:#f3ebdd;color:#17100f;text-align:center;font:900 56px/1 Archivo;font-stretch:65%;letter-spacing:-.005em">felipebossolani.github.io/pdfang<div data-css="margin-top:26px;font-size:32px;font-weight:800;font-stretch:78%;letter-spacing:0">${made}</div><div data-css="margin-top:12px;color:#b00d20;font-size:32px;font-weight:800;font-stretch:78%;letter-spacing:0">${by}</div></div>`;
+    Object.assign(jaw.style, { position: "absolute", left: "110px", top: "104px", width: "1060px", animation: "none", transition: "transform 200ms ease-in", transform: "translateY(-50px)" });
+    end.innerHTML = `<div data-css="position:absolute;left:110px;right:110px;top:300px;bottom:0;padding-top:128px;background:#f3ebdd;color:#17100f;text-align:center;font:900 56px/1 Archivo;font-stretch:65%;letter-spacing:-.005em">pagefang.com<div data-css="margin-top:26px;font-size:32px;font-weight:800;font-stretch:78%;letter-spacing:0">${made}</div><div data-css="margin-top:12px;color:#b00d20;font-size:32px;font-weight:800;font-stretch:78%;letter-spacing:0">${by}</div></div>`;
     end.append(jaw);
     // The page forbids inline styles, so they are applied through the DOM.
     for (const element of document.querySelectorAll("[data-css]")) element.style.cssText = element.dataset.css;
@@ -269,7 +269,7 @@ try {
   list.push(list.at(-1).split("\n")[0]);
   await writeFile(path.join(work, "list.txt"), list.join("\n"));
 
-  const video = path.join(media, `pdfang-${language}.mp4`);
+  const video = path.join(media, `pagefang-${language}.mp4`);
   execFileSync("ffmpeg", [
     "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", path.join(work, "list.txt"),
     "-vf", `fps=${FPS},scale=1920:1080:flags=lanczos:out_range=tv:out_color_matrix=bt709,format=yuv420p`, "-t", length.toFixed(3),

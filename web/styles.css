@@ -18,7 +18,7 @@
   --soft: #5f534d;
   --line: #cfc4b3;
   --blood: #b00d20;
-  --jaw: max(18rem, min(100vw - 2rem, 104vh, 74rem));
+  --jaw: max(18rem, min(100vw - 2rem, 158vh, 74rem));
   --fast: 220ms;
   color-scheme: light dark;
 }
@@ -34,7 +34,7 @@
   }
 }
 
-body:not([data-view="empty"]) { --jaw: min(100vw - 2rem, 31rem); }
+body:not([data-view="empty"]) { --jaw: min(100vw - 2rem, 44rem); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -68,7 +68,7 @@ h3 { margin: 3rem 0 1rem; font-size: 1.5rem; font-weight: 800; line-height: 1.1;
 
 /* The jaw and the sheet it bites */
 main { display: flex; flex-direction: column; align-items: center; padding: clamp(0.5rem, 2vh, 1.5rem) 1rem 0; }
-.jaw { position: relative; z-index: 2; display: block; width: var(--jaw); aspect-ratio: 397 / 170; overflow: visible; pointer-events: none; transition: width var(--fast) ease-in, transform var(--fast) ease-out; }
+.jaw { position: relative; z-index: 2; display: block; width: var(--jaw); aspect-ratio: 604 / 170; overflow: visible; pointer-events: none; transition: width var(--fast) ease-in, transform var(--fast) ease-out; }
 .letters { fill: var(--bone); }
 .holes { fill: var(--blood); opacity: 0; }
 body:not([data-view="empty"]) .holes { opacity: 1; }
@@ -81,8 +81,8 @@ body:not([data-view="empty"]) .jaw { animation: bite var(--fast) ease-in; }
   position: relative;
   z-index: 1;
   width: min(100%, max(44rem, var(--jaw) * 0.86));
-  margin-top: calc(var(--jaw) * -0.148);
-  padding: calc(var(--jaw) * 0.14 + 1.5rem) clamp(1rem, 5vw, 3.5rem) clamp(1.5rem, 5vw, 3rem);
+  margin-top: calc(var(--jaw) * -0.0973);
+  padding: calc(var(--jaw) * 0.092 + 1.5rem) clamp(1rem, 5vw, 3.5rem) clamp(1.5rem, 5vw, 3rem);
   background: var(--paper);
   color: var(--ink);
 }

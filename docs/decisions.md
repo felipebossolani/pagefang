@@ -158,3 +158,24 @@ Every case is one number, so `--only=<number>` repeats it. CI uses a new seed on
 The build writes it in the footer, linked to the release notes. Each release has a `v` tag and an entry in
 CHANGELOG.md. Betas are published as GitHub pre-releases. Every push to main still goes live, so the version
 names the last release, not each deploy.
+
+## 25. PDFang became PageFang, on its own domain
+
+A PDF app called PDFGANG is one letter away from the old name. The fangs stay on the F and the N, and a small
+"PDF" beside the name says what it is for. Older entries here and in the changelog keep the name of their time.
+The old address on github.io is not redirected, by the owner's choice: the project was one day old. GitHub
+redirects the old repository address for as long as no new repository takes that name.
+
+## 26. Static files on Cloudflare Workers
+
+Cloudflare recommends Workers static assets over Pages for new sites. No server code runs. CI publishes only
+after every test passes, with a key that can deploy this one Worker and cannot touch the domain.
+Cloudflare features that add scripts or make browsers send reports (email hiding, network error logging,
+web analytics) are off.
+
+## 27. The policy is a header as well as a tag
+
+A policy in a `<meta>` tag does not bind workers, and a worker is what reads the PDF. The build copies the
+same policy into `_headers`, and the local server applies it, so the tests see what visitors get.
+`tests/browser/policy.spec.mjs` tries to call another server from the page and from each worker, with a
+control page that has no policy to prove the attempts work.

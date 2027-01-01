@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const wasmPath = path.join(root, "build/pdfang.wasm");
+export const wasmPath = path.join(root, "build/pagefang.wasm");
 
 const localBin = path.join(root, ".toolchain/bin");
 const tool = (name) => (existsSync(path.join(localBin, name)) ? path.join(localBin, name) : name);
@@ -21,7 +21,7 @@ export function run(name, args, { timeout = 60_000 } = {}) {
 }
 
 export async function withTempDir(work) {
-  const dir = await mkdtemp(path.join(tmpdir(), "pdfang-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "pagefang-"));
   try {
     return await work(dir);
   } finally {

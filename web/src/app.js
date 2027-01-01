@@ -32,7 +32,7 @@ let current = null;
 const FULL_STACK = 44;
 const DROP_INTERVAL_MS = 140;
 // Horizontal position of each fang, as a share of the width of the name.
-const FANGS = [-0.15, 0.178];
+const FANGS = [-0.0414, 0.1738];
 
 // Redraws the texts that depend on values, after a language change.
 let redraw = () => {};
@@ -266,7 +266,7 @@ function plan() {
   const [{ file, report }] = items;
   for (const input of document.querySelectorAll("[aria-invalid]")) input.removeAttribute("aria-invalid");
   $("add-problem").textContent = "";
-  if (tool === "organize") return { keep: true, outputs: [{ name: outputName(file.name, "pdfang"), picks: organizer.list.items }] };
+  if (tool === "organize") return { keep: true, outputs: [{ name: outputName(file.name, "pagefang"), picks: organizer.list.items }] };
   if (tool === "merge") {
     if (items.length < 2) return refuseInput(null, t("merge.need"));
     const picks = [];
@@ -424,7 +424,7 @@ async function openShare() {
   if (current !== mine || !mine.url) return;
   closeShare();
   cardUrl = URL.createObjectURL(blob);
-  const card = { files: [new File([blob], "pdfang.png", { type: "image/png" })], text: shareText(sizes) };
+  const card = { files: [new File([blob], "pagefang.png", { type: "image/png" })], text: shareText(sizes) };
   $("share-image").src = $("share-save").href = cardUrl;
   $("share-image").alt = card.text;
   $("share-post").href = postUrl(sizes);
@@ -518,7 +518,7 @@ function showLean() {
 async function showResult(blob, { report, tally }, pages) {
   const [{ file }] = current.items;
   setThickness(blob.size / file.size);
-  offer(blob, outputName(file.name, "pdfang"));
+  offer(blob, outputName(file.name, "pagefang"));
   current.sizes = { before: file.size, after: blob.size };
   $("evidence").hidden = $("download").hidden = $("comparison").hidden = $("share-open").hidden = false;
   $("left-out").hidden = true;

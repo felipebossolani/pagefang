@@ -1,16 +1,18 @@
-# PDFang
+# PageFang
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
 Shrink, merge, split and organize PDFs in your browser, without uploading them. The engine is written in [Blood](https://github.com/anomalyco/blood) and runs as WebAssembly.
 
-![The name PDFang, with two fangs biting a sheet of paper](web/cards/en.png)
+Formerly PDFang.
 
-**[Open PDFang](https://felipebossolani.github.io/pdfang/)** · [Watch the video](docs/media/pdfang-en.mp4)
+![The name PageFang PDF, with two fangs biting a sheet of paper](web/cards/en.png)
+
+**[Open PageFang](https://pagefang.com/)** · [Watch the video](docs/media/pagefang-en.mp4)
 
 **Status:** beta. The four tools work, also offline. See the [changelog](CHANGELOG.md).
 
-![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pdfang-en.gif)
+![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pagefang-en.gif)
 
 ## What it does
 
@@ -22,6 +24,7 @@ Shrink, merge, split and organize PDFs in your browser, without uploading them. 
 - When something cannot go along in a merge or a split, such as bookmarks or forms, the page says so before you start.
 - Before offering a download, it reads the new file back, compares it with the original, and draws sampled pages of both. If something does not match, there is no download.
 - Signed files need your explicit confirmation. Protected and damaged files are refused with a reason.
+- The browser itself stops the page and its workers from loading from, or sending to, any other server; that rule does not cover links you click, browser extensions or WebRTC.
 - No uploads, accounts, cookies, ads or analytics. English, Portuguese and Spanish.
 
 ## Run it

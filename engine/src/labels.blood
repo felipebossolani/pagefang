@@ -1,5 +1,5 @@
 /// Page labels ("iii", "A-4") are stored by page position, so moving pages must move them too.
-namespace pdfang
+namespace pagefang
 
 priv const MAX_LABEL_DEPTH: u64 = 32
 

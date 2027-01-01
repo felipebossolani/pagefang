@@ -2,7 +2,7 @@
 // The build fills in the version and the file list.
 const VERSION = "{{version}}";
 const FILES = ["{{files}}"];
-const CACHE = `pdfang-${VERSION}`;
+const CACHE = `pagefang-${VERSION}`;
 
 self.addEventListener("install", (event) => {
   // "reload" skips the HTTP cache, so files of two versions never mix.
@@ -12,7 +12,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    const old = (await caches.keys()).filter((name) => name.startsWith("pdfang-") && name !== CACHE);
+    const old = (await caches.keys()).filter((name) => name.startsWith("pagefang-") && name !== CACHE);
     await Promise.all(old.map((name) => caches.delete(name)));
     await self.clients.claim();
   })());

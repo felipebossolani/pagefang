@@ -1,16 +1,18 @@
-# PDFang
+# PageFang
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
 Diminua, junte, divida e organize PDFs no navegador, sem enviar o arquivo. O motor é escrito em [Blood](https://github.com/anomalyco/blood) e roda como WebAssembly.
 
-![O nome PDFang, com duas presas mordendo uma folha de papel](web/cards/pt-BR.png)
+Antes se chamava PDFang.
 
-**[Abrir o PDFang](https://felipebossolani.github.io/pdfang/pt-br/)** · [Ver o vídeo](docs/media/pdfang-pt-BR.mp4)
+![O nome PageFang PDF, com duas presas mordendo uma folha de papel](web/cards/pt-BR.png)
+
+**[Abrir o PageFang](https://pagefang.com/pt-br/)** · [Ver o vídeo](docs/media/pagefang-pt-BR.mp4)
 
 **Situação:** beta. As quatro ferramentas funcionam, inclusive sem internet. Veja as [mudanças](CHANGELOG.md), em inglês.
 
-![Um PDF é solto na página, mordido por duas presas, e vai de 54,4 MB para 5,6 MB](docs/media/pdfang-pt-BR.gif)
+![Um PDF é solto na página, mordido por duas presas, e vai de 54,4 MB para 5,6 MB](docs/media/pagefang-pt-BR.gif)
 
 ## O que ele faz
 
@@ -22,6 +24,7 @@ Diminua, junte, divida e organize PDFs no navegador, sem enviar o arquivo. O mot
 - Quando algo não pode ir junto ao juntar ou dividir, como marcadores e formulários, a página avisa antes de começar.
 - Antes de oferecer o download, ele relê o arquivo novo, compara com o original e desenha algumas páginas dos dois. Se algo não bater, não há download.
 - Arquivos assinados exigem sua confirmação. Protegidos e danificados são recusados, com o motivo.
+- O próprio navegador impede a página e seus processos auxiliares de buscar ou enviar dados a qualquer outro servidor; essa regra não cobre links em que você clica, extensões do navegador nem WebRTC.
 - Sem envio, conta, cookies, anúncios ou analytics. Em inglês, português e espanhol.
 
 ## Como rodar

@@ -114,7 +114,7 @@ test("Should_SaveTheNewOrder_When_PagesAreOrganized", async ({ page }) => {
   await page.getByRole("button", { name: "Create the new PDF" }).click();
   await expect(page.locator("#result-title")).toHaveText("3 pages");
   const { name, bytes } = await download(page);
-  expect(name).toBe("report-pdfang.pdf");
+  expect(name).toBe("report-pagefang.pdf");
   expect(await numbersIn(bytes)).toEqual([2, 1, 4]);
   await page.getByRole("button", { name: "Change something" }).click();
   expect(await order(page)).toEqual([2, 1, 4]);

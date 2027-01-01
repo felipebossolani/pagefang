@@ -13,7 +13,7 @@ await mkdir(dist, { recursive: true });
 await copy("web", ".");
 
 const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-const site = "https://felipebossolani.github.io/pdfang/";
+const site = "https://pagefang.com/";
 const template = await readFile(path.join(root, "web/index.html"), "utf8");
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -41,7 +41,7 @@ await Promise.all([
   copy("i18n", "i18n"),
   copy("node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2", "fonts/archivo.woff2"),
   copy("node_modules/@fontsource-variable/archivo/LICENSE", "fonts/LICENSE"),
-  copy("build/pdfang.wasm", "pdfang.wasm"),
+  copy("build/pagefang.wasm", "pagefang.wasm"),
   copy("node_modules/pdfjs-dist/build/pdf.min.mjs", "vendor/pdfjs/pdf.min.mjs"),
   copy("node_modules/pdfjs-dist/build/pdf.worker.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"),
   copy("node_modules/pdfjs-dist/LICENSE", "vendor/pdfjs/LICENSE"),
@@ -70,7 +70,17 @@ async function writeServiceWorker() {
     .replace("{{version}}", hash.digest("hex").slice(0, 16))
     .replace('["{{files}}"]', JSON.stringify(urls)));
 }
+/** Repeats the page's policy as a header, which also binds the workers: they ignore the page's own tag. */
+async function writeHeaders() {
+  const [, policy] = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(template);
+  await writeFile(path.join(dist, "_headers"), `/*
+  Content-Security-Policy: ${policy}; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+`);
+}
 await copy("LICENSE", "LICENSE");
 await copy("THIRD-PARTY-LICENSES.md", "THIRD-PARTY-LICENSES.md");
 await writeServiceWorker();
+await writeHeaders();
 console.log(`built ${dist}`);

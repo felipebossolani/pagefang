@@ -1,7 +1,7 @@
 /// Finds how large every image is drawn, by following page content streams and
 /// nested Form XObjects. Anything it cannot follow is reported as not measurable,
 /// so the caller leaves those images alone.
-namespace pdfang
+namespace pagefang
 
 priv const CONTENT_BUDGET: u64 = 134_217_728
 priv const MAX_FORM_DEPTH: u64 = 24

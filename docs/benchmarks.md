@@ -8,14 +8,14 @@ Measured on Linux x86-64 with Blood 0.0.29. All documents are generated, so anyo
 is the mean change per color channel, from 0 to 255, on the page that changed most, against the original
 drawn by Poppler at 100 dpi. Lower is closer to the original. Text was identical in every case.
 
-| File | Before | PDFang Bite | PDFang Drain | Ghostscript /ebook |
+| File | Before | PageFang Bite | PageFang Drain | Ghostscript /ebook |
 |---|---:|---:|---:|---:|
 | Scanned contract with grain, 6 pages | 12.82 | 2.04 | 0.74 | **1.57** |
 | Illustrated guide, 8 pages | 14.72 | 1.44 | 0.53 | **1.12** |
 | Text only, 200 pages | 0.07 | **0.04** | 0.04 | 0.10 |
 | Uncompressed pictures, 3 pages | 22.83 | **0.16** | 0.03 | 1.81 |
 
-| Largest page difference | PDFang Bite | PDFang Drain | Ghostscript /ebook |
+| Largest page difference | PageFang Bite | PageFang Drain | Ghostscript /ebook |
 |---|---:|---:|---:|
 | Scanned contract with grain | 4.31 | 6.27 | 6.82 |
 | Illustrated guide | 3.58 | 3.52 | 4.55 |
@@ -28,8 +28,8 @@ How to read it:
   default, stays closer to the original. Both aim at about 150 dpi, with different JPEG quality.
 - Drain is smaller than Ghostscript on all four files, at about 100 dpi instead of 150. That is less
   detail, not a better method.
-- Ghostscript made the text-only file larger. PDFang never offers a larger file.
-- Ghostscript rebuilds the document and handles many cases PDFang leaves alone, such as CMYK images.
+- Ghostscript made the text-only file larger. PageFang never offers a larger file.
+- Ghostscript rebuilds the document and handles many cases PageFang leaves alone, such as CMYK images.
 - Four generated files are a small sample. Real documents will differ.
 
 Stirling PDF and BentoPDF were not measured, so nothing is claimed about them.
@@ -39,7 +39,7 @@ Stirling PDF and BentoPDF were not measured, so nothing is claimed about them.
 Seconds, median of 3 runs, engine alone in Node 22 against the native Ghostscript, on a Ryzen 5 5600G that
 was also doing other work. Checking the pages in the browser takes more time and is not included.
 
-| File | PDFang Bite | PDFang Drain | Ghostscript /ebook |
+| File | PageFang Bite | PageFang Drain | Ghostscript /ebook |
 |---|---:|---:|---:|
 | Scanned contract with grain | 1.40 | 1.04 | **0.77** |
 | Illustrated guide | 1.46 | 0.86 | 0.93 |

@@ -1,5 +1,5 @@
 /// Reachable-object graph of one source document, numbered for the output file.
-namespace pdfang
+namespace pagefang
 
 pub const MAX_OBJECTS: u64 = 1_000_000
 

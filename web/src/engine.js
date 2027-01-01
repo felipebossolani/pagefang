@@ -77,13 +77,13 @@ export class Engine {
     return this.#session(input, (handle) => {
       const report = this.#open(handle);
       if (report.flags & Feature.SIGNATURE && !allowSigned) throw new EngineError(Status.SIGNED);
-      this.#check(this.x.pdfang_shrink_start(handle, strength));
+      this.#check(this.x.pagefang_shrink_start(handle, strength));
       for (let state = this.#progress(handle); state.done < state.total; ) {
-        this.#check(this.x.pdfang_shrink_step(handle));
+        this.#check(this.x.pagefang_shrink_step(handle));
         state = this.#progress(handle);
         onProgress(state);
       }
-      const status = this.x.pdfang_shrink_finish(handle);
+      const status = this.x.pagefang_shrink_finish(handle);
       const tally = this.#tally(handle);
       if (status === Status.LEAN) return { bytes: null, report, tally };
       this.#check(status);
@@ -95,7 +95,7 @@ export class Engine {
   roundTrip(input) {
     return this.#session(input, (handle) => {
       this.#open(handle);
-      this.#check(this.x.pdfang_round_trip(handle));
+      this.#check(this.x.pagefang_round_trip(handle));
       return { bytes: this.#pull(handle), report: this.#report(handle) };
     });
   }
@@ -122,11 +122,11 @@ export class Engine {
       open(handle, 0);
       others.forEach((input, i) => this.#session(input, (other) => {
         open(other, i + 1);
-        this.#check(this.x.pdfang_attach(handle, other));
+        this.#check(this.x.pagefang_attach(handle, other));
       }));
       const assemble = (picks, { keep = false } = {}) => {
-        for (const { source = 0, page, turn = 0 } of picks) this.#check(this.x.pdfang_pick(handle, source, page, turn));
-        this.#check(this.x.pdfang_assemble(handle, keep ? 1 : 0));
+        for (const { source = 0, page, turn = 0 } of picks) this.#check(this.x.pagefang_pick(handle, source, page, turn));
+        this.#check(this.x.pagefang_assemble(handle, keep ? 1 : 0));
         return { bytes: this.#pull(handle), report: { pages: this.#field(handle, 12), flags: this.#field(handle, 13) } };
       };
       return work({ reports, assemble });
@@ -134,19 +134,19 @@ export class Engine {
   }
 
   #session(input, work) {
-    const handle = this.x.pdfang_new(input.byteLength);
+    const handle = this.x.pagefang_new(input.byteLength);
     if (handle === 0n) throw new EngineError(Status.LIMIT);
     try {
       for (let at = 0; at < input.byteLength; at += CHUNK) {
         const part = input.subarray(at, at + CHUNK);
         // Memory growth detaches the old buffer, so the view is rebuilt every time.
         new Uint8Array(this.x.memory.buffer, this.scratch, part.byteLength).set(part);
-        this.#check(this.x.pdfang_push(handle, this.scratch, part.byteLength));
+        this.#check(this.x.pagefang_push(handle, this.scratch, part.byteLength));
       }
       return work(handle);
     } finally {
       try {
-        this.x.pdfang_drop(handle);
+        this.x.pagefang_drop(handle);
       } catch {
         // After a trap every export refuses to run; the caller discards the instance.
       }
@@ -154,12 +154,12 @@ export class Engine {
   }
 
   #open(handle) {
-    this.#check(this.x.pdfang_open(handle));
+    this.#check(this.x.pagefang_open(handle));
     return this.#report(handle);
   }
 
   #field(handle, n) {
-    return this.x.pdfang_report(handle, n) >>> 0;
+    return this.x.pagefang_report(handle, n) >>> 0;
   }
 
   #progress(handle) {
@@ -182,9 +182,9 @@ export class Engine {
   }
 
   #pull(handle) {
-    const out = new Uint8Array(this.x.pdfang_output_len(handle) >>> 0);
+    const out = new Uint8Array(this.x.pagefang_output_len(handle) >>> 0);
     for (let at = 0; at < out.byteLength; ) {
-      const n = this.x.pdfang_pull(handle, at, this.scratch, Math.min(CHUNK, out.byteLength - at)) >>> 0;
+      const n = this.x.pagefang_pull(handle, at, this.scratch, Math.min(CHUNK, out.byteLength - at)) >>> 0;
       if (n === 0) throw new EngineError(Status.SESSION);
       out.set(new Uint8Array(this.x.memory.buffer, this.scratch, n), at);
       at += n;

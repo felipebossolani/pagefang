@@ -1,6 +1,6 @@
 /// Builds one document from chosen pages of one or more sources. Organize keeps the
 /// document around the pages; merge and split carry only the pages themselves.
-namespace pdfang
+namespace pagefang
 
 priv const CATALOG_NUM: u32 = 1
 priv const TREE_NUM: u32 = 2

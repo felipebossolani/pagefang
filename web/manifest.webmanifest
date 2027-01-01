@@ -1,6 +1,6 @@
 {
-  "name": "PDFang",
-  "short_name": "PDFang",
+  "name": "PageFang PDF",
+  "short_name": "PageFang",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

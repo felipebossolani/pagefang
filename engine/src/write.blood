@@ -1,6 +1,6 @@
 /// Full-document writer. Every object reachable from the trailer is written back,
 /// so catalog features (forms, bookmarks, tags, attachments) survive.
-namespace pdfang
+namespace pagefang
 
 pub const OBJSTM_BATCH: u64 = 200
 priv const LEVEL: u8 = 9

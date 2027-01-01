@@ -1,6 +1,6 @@
 /// Independent check of an output file: walks both documents in lockstep and
 /// reports the first place where they stop meaning the same thing.
-namespace pdfang
+namespace pagefang
 
 @derive(Copy, Eq, Show)
 pub enum Mismatch {

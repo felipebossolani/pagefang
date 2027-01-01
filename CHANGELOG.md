@@ -1,6 +1,15 @@
 # Changelog
 
-PDFang follows [Semantic Versioning](https://semver.org). While it is in beta, anything can still change.
+PageFang follows [Semantic Versioning](https://semver.org). While it is in beta, anything can still change.
+
+## 0.1.0-beta.2 (2027-01-01)
+
+PDFang is now **PageFang**, at [pagefang.com](https://pagefang.com). The engine behaves exactly as before.
+
+- New name, logo, share images and videos.
+- Served by Cloudflare as static files. The old address on github.io stops working.
+- The rule that blocks connections to other servers now also covers the workers that read the PDF.
+- Downloaded files end in `-pagefang.pdf`.
 
 ## 0.1.0-beta.1 (2026-12-31)
 

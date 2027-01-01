@@ -5,12 +5,12 @@ import { number, size, t } from "./i18n.js";
 const WIDTH = 1200;
 const HEIGHT = 630;
 const SHEET = { x: 90, y: 282 };
-const JAW = { x: 170, y: 40, scale: 860 / 397 };
+const JAW = { x: 90, y: 88, scale: 1020 / 604 };
 const INK = "#17100f";
 const PAPER = "#f3ebdd";
 const BLOOD = "#b00d20";
 const NIGHT = "#0c090a";
-const SITE = "https://felipebossolani.github.io/pdfang/";
+const SITE = "https://pagefang.com/";
 
 const percentOf = ({ before, after }) => number(1 - after / before, { style: "percent", maximumFractionDigits: 0 });
 
@@ -41,7 +41,7 @@ function drawJaw(context) {
     const shape = new Path2D(letter.getAttribute("d"));
     const moved = letter.transform.baseVal.consolidate()?.matrix;
     context.save();
-    if (moved) context.translate(moved.e, moved.f);
+    if (moved) context.transform(moved.a, moved.b, moved.c, moved.d, moved.e, moved.f);
     context.stroke(shape);
     context.fill(shape, "evenodd");
     context.restore();
@@ -75,6 +75,6 @@ export async function shareCard(sizes) {
   context.fontStretch = "extra-condensed";
   write(context, `${size(sizes.before)} → ${size(sizes.after)}`, 468, 104, 900, INK);
   write(context, t("result.percent", { percent: percentOf(sizes) }), 530, 46, 800, BLOOD);
-  write(context, `felipebossolani.github.io/pdfang · ${t("meta.by")}`, 590, 28, 700, INK);
+  write(context, `pagefang.com · ${t("meta.by")}`, 590, 28, 700, INK);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("no image"))), "image/png"));
 }

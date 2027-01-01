@@ -28,7 +28,7 @@ for (const strength of ["Nibble", "Bite", "Drain"]) {
     const waiting = page.waitForEvent("download");
     await page.locator("#download").click();
     const download = await waiting;
-    expect(download.suggestedFilename()).toBe("report-pdfang.pdf");
+    expect(download.suggestedFilename()).toBe("report-pagefang.pdf");
     const bytes = await readFile(await download.path());
     expect(bytes.length).toBeLessThan(withPhoto.length);
     await withTempDir(async (dir) => expect(await qpdfCheck(await writeTemp(dir, "x.pdf", bytes))).toBe(""));
@@ -82,10 +82,10 @@ test("Should_KeepTheDocument_When_WorkIsCancelled", async ({ page }) => {
 });
 
 test("Should_StayUsable_When_TheEngineCrashes", async ({ page, context }) => {
-  await context.route("**/pdfang.wasm", (route) => route.fulfill({ contentType: "application/wasm", body: "broken" }));
+  await context.route("**/pagefang.wasm", (route) => route.fulfill({ contentType: "application/wasm", body: "broken" }));
   await page.setInputFiles("#file", pdf(withPhoto));
   await expect(page.getByRole("alert")).toContainText("stopped unexpectedly");
-  await context.unroute("**/pdfang.wasm");
+  await context.unroute("**/pagefang.wasm");
   await page.getByRole("button", { name: "Choose another file" }).click();
   await page.setInputFiles("#file", pdf(withPhoto));
   await expect(page.locator("#file-info")).toContainText("4 pages");
@@ -231,10 +231,10 @@ test.describe("offline", () => {
 
 for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-BR", "Escolher PDF"], ["es/", "es", "Elegir PDF"]]) {
   test(`Should_ServeACompletePage_When_LanguageIs_${lang}`, async ({ page, request, baseURL }) => {
-    const site = "https://felipebossolani.github.io/pdfang/";
+    const site = "https://pagefang.com/";
     const html = await (await request.get(folder || "./")).text();
     expect(html).toContain(`>${text}</label>`);
-    expect(html).not.toMatch(/\{\{|vampdf/i);
+    expect(html).not.toMatch(/\{\{|vampdf|pdfang/i);
     await page.goto(folder || "./");
     await page.waitForSelector("html[data-ready]");
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
@@ -245,7 +245,7 @@ for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-B
     expect(linked).toHaveLength(4);
     for (const url of [...linked, card.replace(site, baseURL)]) expect((await request.get(url)).ok(), url).toBe(true);
     await expect(page.locator("#about")).toContainText("MIT");
-    for (const href of ["https://x.com/felipebossolani", "https://github.com/felipebossolani", "https://github.com/felipebossolani/pdfang"]) {
+    for (const href of ["https://x.com/felipebossolani", "https://github.com/felipebossolani", "https://github.com/felipebossolani/pagefang"]) {
       await expect(page.locator(`a[href="${href}"]`).first()).toHaveAttribute("rel", "noopener");
     }
     await page.setViewportSize({ width: 360, height: 740 });
@@ -266,11 +266,11 @@ test("Should_ShareOnlySizes_When_ResultIsShared", async ({ page }) => {
   expect(card).toMatchObject({ width: 1200, height: 630 });
   expect(card.alt).toMatch(/^My PDF went from [\d.]+ [kM]B to [\d.]+ [kM]B \(\d+% smaller\).* by @felipebossolani$/);
   const post = new URL(await page.locator("#share-post").getAttribute("href"));
-  expect([...post.searchParams]).toEqual([["text", card.alt], ["url", "https://felipebossolani.github.io/pdfang/"]]);
+  expect([...post.searchParams]).toEqual([["text", card.alt], ["url", "https://pagefang.com/"]]);
   expect(await page.locator("#share").innerHTML()).not.toContain("divorce");
   const waiting = page.waitForEvent("download");
   await page.locator("#share-save").click();
-  expect((await waiting).suggestedFilename()).toBe("pdfang.png");
+  expect((await waiting).suggestedFilename()).toBe("pagefang.png");
 });
 
 test("Should_WarnFirst_When_TheFileIsLargeForTheDevice", async ({ page }) => {
@@ -288,5 +288,5 @@ test("Should_ShowTheVersion_When_PageOpens", async ({ page }) => {
   const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
   const link = page.locator("footer .version");
   await expect(link).toHaveText(`v${version}`);
-  await expect(link).toHaveAttribute("href", `https://github.com/felipebossolani/pdfang/releases/tag/v${version}`);
+  await expect(link).toHaveAttribute("href", `https://github.com/felipebossolani/pagefang/releases/tag/v${version}`);
 });

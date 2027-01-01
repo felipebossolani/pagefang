@@ -41,7 +41,7 @@ for (const file of process.argv.slice(2)) {
     const before = await renderPages(file, dir, { dpi: 100, last: 10 });
     const text = await extractText(file);
     const tools = [
-      ...["BITE", "DRAIN"].map((name) => [`PDFang ${name}`, async () => (await Engine.load(module)).shrink(input, Strength[name]).bytes ?? input]),
+      ...["BITE", "DRAIN"].map((name) => [`PageFang ${name}`, async () => (await Engine.load(module)).shrink(input, Strength[name]).bytes ?? input]),
       ["Ghostscript /ebook", async () => {
         const out = path.join(dir, "gs.pdf");
         await run("gs", ["-q", "-dBATCH", "-dNOPAUSE", "-dSAFER", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/ebook", `-sOutputFile=${out}`, file]);

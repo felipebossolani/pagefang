@@ -1,5 +1,5 @@
 const LANGUAGES = ["en", "pt-BR", "es"];
-const STORAGE_KEY = "pdfang-lang";
+const STORAGE_KEY = "pagefang-lang";
 
 let language = "en";
 let messages = {};

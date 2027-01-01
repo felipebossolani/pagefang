@@ -30,7 +30,7 @@ const card = (messages) => `<style>
   @font-face { font-family: Archivo; src: url(data:font/woff2;base64,${font}); font-weight: 100 900; font-stretch: 62% 125%; }
   * { box-sizing: border-box; margin: 0; }
   body { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #0c090a; font-family: Archivo; }
-  .jaw { position: absolute; z-index: 1; left: 170px; top: 40px; width: 860px; }
+  .jaw { position: absolute; z-index: 1; left: 90px; top: 88px; width: 1020px; }
   .letters { fill: #f3ebdd; clip-path: url(#bite); paint-order: stroke; stroke: #0c090a; stroke-width: 3px; }
   .holes { fill: #b00d20; }
   .sheet { position: absolute; left: 90px; top: 282px; width: 1020px; height: 348px; padding: 108px 40px 0; background: #f3ebdd; color: #17100f; text-align: center; }
