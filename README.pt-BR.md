@@ -29,7 +29,7 @@ Antes se chamava PDFang.
 
 ## Como rodar
 
-Você precisa de Node.js 22 ou mais novo, clang 16 ou mais novo, wasm-ld e **Blood 0.0.29** (versão fixa).
+Você precisa de Node.js 22 ou mais novo, clang 16 ou mais novo, wasm-ld e **Blood 0.0.30** (versão fixa).
 
 | Comando | O que faz |
 |---|---|

@@ -7,7 +7,7 @@ Newest last. Each entry is reversible unless it says otherwise.
 Its public API (`parse_doc`, `get_obj`, `resolve_obj`, `ObjArena`) is enough to walk and rewrite a
 whole document. The only thing it does not expose is the trailer dictionary, which we need for `/ID`.
 The parser keeps every trailer in the public arena and loads the current one first, so the writer
-finds `/ID` there. This relies on load order in version 0.0.29, which is pinned. If a later version
+finds `/ID` there. This relies on load order in version 0.0.30, which is pinned. If a later version
 changes it, the round-trip test fails, and vendoring is the clean alternative.
 
 ## 2. Own writer, whole object graph

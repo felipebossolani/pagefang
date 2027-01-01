@@ -29,7 +29,7 @@ Formerly PDFang.
 
 ## Run it
 
-You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.29** (pinned).
+You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.30** (pinned).
 
 | Command | What it does |
 |---|---|

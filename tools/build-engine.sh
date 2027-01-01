@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds build/pagefang.wasm. Needs Blood 0.0.29, clang 16+ and wasm-ld.
+# Builds build/pagefang.wasm. Needs Blood 0.0.30, clang 16+ and wasm-ld.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

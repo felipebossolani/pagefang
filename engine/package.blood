@@ -1,7 +1,7 @@
 /// PageFang engine: rewrites PDF files without losing anything. No host access.
 Package {
     name: "pagefang",
-    toolchain: "0.0.29",
+    toolchain: "0.0.30",
     caps: [],
     ffi: Ffi {
         symbols: [

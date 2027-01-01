@@ -2,6 +2,10 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While it is in beta, anything can still change.
 
+## Unreleased
+
+- Built with Blood 0.0.30. The compiled engine is byte for byte the same as in beta.2.
+
 ## 0.1.0-beta.2 (2027-01-01)
 
 PDFang is now **PageFang**, at [pagefang.com](https://pagefang.com). The engine behaves exactly as before.
