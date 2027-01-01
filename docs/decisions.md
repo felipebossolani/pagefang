@@ -155,7 +155,7 @@ Every case is one number, so `--only=<number>` repeats it. CI uses a new seed on
 
 ## 24. One version number, in package.json
 
-The build writes it in the footer, linked to the changelog page. Each release has a `v` tag and an entry in
+The build writes it in the footer, on the button that opens the changelog. Each release has a `v` tag and an entry in
 CHANGELOG.md. Betas were published as GitHub pre-releases. The owner ended the beta by going from 0.1.0-beta.2 to 0.1.3. Every push to main still goes live, so the version
 names the last release, not each deploy.
 
@@ -181,8 +181,10 @@ same policy into `_headers`, and the local server applies it, so the tests see w
 `tests/browser/policy.spec.mjs` tries to call another server from the page and from each worker, with a
 control page that has no policy to prove the attempts work.
 
-## 28. The changelog is Markdown, and the build makes the pages
+## 28. The changelog is Markdown, and the page shows it in a dialog
 
-CHANGELOG.md is the English source, for GitHub and for the site. `changelog/` holds the translations and the page
-around them. A test fails when a language misses a release or an item, or when the newest entry is not the version
-in package.json. The pages have no script, and open in a new tab so that an open document is not lost.
+CHANGELOG.md is the English source, for GitHub and for the site. `changelog/` holds the translations. A test
+fails when a language misses a release or an item, or when the newest entry is not the version in package.json.
+The build puts the text of every language inside the page, so the dialog follows the language buttons and always
+matches the styles it came with. Version 0.1.3 had separate pages: visitors with the previous offline copy got
+the new page with the old styles.

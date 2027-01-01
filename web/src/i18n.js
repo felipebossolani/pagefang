@@ -1,8 +1,6 @@
 const LANGUAGES = ["en", "pt-BR", "es"];
 const STORAGE_KEY = "pagefang-lang";
 
-const FOLDERS = { en: "", "pt-BR": "pt-br/", es: "es/" };
-
 let language = "en";
 let messages = {};
 
@@ -48,7 +46,6 @@ export function t(key, values = {}) {
 }
 
 export const currentLanguage = () => language;
-export const changelogAddress = () => new URL(`../${FOLDERS[language]}changelog/`, import.meta.url).href;
 export const number = (value, options) => new Intl.NumberFormat(language, options).format(value);
 
 export function size(bytes) {

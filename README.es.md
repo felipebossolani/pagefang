@@ -10,7 +10,7 @@ Antes se llamaba PDFang.
 
 **[Abrir PageFang](https://pagefang.com/es/)** · [Ver el video](docs/media/pagefang-es.mp4)
 
-**Estado:** versión inicial. Las cuatro herramientas funcionan, también sin internet. Consulta las [novedades](https://pagefang.com/es/changelog/).
+**Estado:** versión inicial. Las cuatro herramientas funcionan, también sin internet. Consulta las [novedades](changelog/es.md).
 
 ![Un PDF cae en la página, dos colmillos lo muerden y pasa de 54,4 MB a 5,6 MB](docs/media/pagefang-es.gif)
 

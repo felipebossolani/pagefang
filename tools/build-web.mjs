@@ -16,27 +16,27 @@ await copy("web", ".");
 const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const site = "https://pagefang.com/";
 const template = await readFile(path.join(root, "web/index.html"), "utf8");
-const changelogTemplate = await readFile(path.join(root, "changelog/page.html"), "utf8");
+const changelogs = (await Promise.all(["en", "pt-BR", "es"].map(async (lang) => {
+  const file = lang === "en" ? "CHANGELOG.md" : `changelog/${lang}.md`;
+  return `<div data-changelog lang="${lang}" hidden>${changelogHtml(await readFile(path.join(root, file), "utf8"), lang)}</div>`;
+}))).join("\n        ");
 const [, policy] = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(template);
 
 /** One static page per language, with the text already in place for slow networks and search engines. */
 async function writePage({ lang, folder, locale }) {
   const messages = JSON.parse(await readFile(path.join(root, `i18n/${lang}.json`), "utf8"));
-  const values = { ...messages, lang, locale, site, version, policy, url: site + folder, root: folder ? "../" : "", page: folder ? lang : "" };
+  const values = { ...messages, lang, locale, site, version, url: site + folder, root: folder ? "../" : "", page: folder ? lang : "" };
   const lookup = (key) => {
     if (values[key] === undefined) throw new Error(`missing text ${key} in ${lang}`);
     return escape(values[key]);
   };
-  const fill = (source) => source.replace(/\{\{([\w.]+)\}\}/g, (_, key) => lookup(key));
-  const page = fill(template)
+  const page = template
+    .replace("{{{changelogs}}}", () => changelogs)
+    .replace(/\{\{([\w.]+)\}\}/g, (_, key) => lookup(key))
     .replace(/data-i18n-label="([\w.]+)"/g, (all, key) => `${all} aria-label="${lookup(key)}"`)
     .replace(/(data-i18n="([\w.]+)"[^>]*>)(?=<\/)/g, (_, tag, key) => tag + lookup(key));
-  const changes = await readFile(path.join(root, lang === "en" ? "CHANGELOG.md" : `changelog/${lang}.md`), "utf8");
-  const changelog = changelogTemplate.split("{{{changelog}}}").map(fill).join(changelogHtml(changes, lang))
-    .replace(`hreflang="${lang}" aria-label`, `hreflang="${lang}" aria-current="page" aria-label`);
-  await mkdir(path.join(dist, folder, "changelog"), { recursive: true });
+  await mkdir(path.join(dist, folder), { recursive: true });
   await writeFile(path.join(dist, folder, "index.html"), page);
-  await writeFile(path.join(dist, folder, "changelog/index.html"), changelog);
 }
 await Promise.all([
   { lang: "en", folder: "", locale: "en_US" },

@@ -19,5 +19,5 @@ for (const lang of ["pt-BR", "es"]) {
 }
 
 test("Should_EscapeHtml_When_ChangelogHasMarkup", () => {
-  assert.equal(changelogHtml("a <b> **c** `d`", "en"), "<p>a &lt;b&gt; <strong>c</strong> <code>d</code></p>");
+  assert.equal(changelogHtml("# Title\n\n## 1.0.0 (2027-01-01)\n\na <b> **c** `d`", "en"), '<h3>1.0.0 <time datetime="2027-01-01">January 1, 2027</time></h3><p>a &lt;b&gt; <strong>c</strong> <code>d</code></p>');
 });

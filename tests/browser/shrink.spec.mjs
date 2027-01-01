@@ -234,7 +234,9 @@ for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-B
     const site = "https://pagefang.com/";
     const html = await (await request.get(folder || "./")).text();
     expect(html).toContain(`>${text}</label>`);
-    expect(html).not.toMatch(/\{\{|vampdf|pdfang/i);
+    expect(html).not.toContain("{{");
+    // The changelog may name the past.
+    expect(html.replace(/<div data-changelog.*<\/div>/g, "")).not.toMatch(/vampdf|pdfang/i);
     await page.goto(folder || "./");
     await page.waitForSelector("html[data-ready]");
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
@@ -245,9 +247,7 @@ for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-B
     expect(linked).toHaveLength(4);
     for (const url of [...linked, card.replace(site, baseURL)]) expect((await request.get(url)).ok(), url).toBe(true);
     await expect(page.locator("#about")).toContainText("MIT");
-    for (const href of ["https://x.com/felipebossolani", "https://github.com/felipebossolani", "https://github.com/felipebossolani/pagefang"]) {
-      await expect(page.locator(`a[href="${href}"]`).first()).toHaveAttribute("rel", "noopener");
-    }
+    await expect(page.locator('a[href="https://github.com/felipebossolani/pagefang"]').first()).toHaveAttribute("rel", "noopener");
     await page.setViewportSize({ width: 360, height: 740 });
     // Polled because the name takes a moment to reach its new size.
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -286,7 +286,5 @@ test("Should_WarnFirst_When_TheFileIsLargeForTheDevice", async ({ page }) => {
 
 test("Should_ShowTheVersion_When_PageOpens", async ({ page }) => {
   const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
-  const link = page.locator("footer .version");
-  await expect(link).toHaveText(`What's new (v${version})`);
-  await expect(link).toHaveAttribute("href", /\/changelog\/$/);
+  await expect(page.locator("footer .version")).toHaveText(`What's new (v${version})`);
 });

@@ -10,7 +10,7 @@ Formerly PDFang.
 
 **[Open PageFang](https://pagefang.com/)** · [Watch the video](docs/media/pagefang-en.mp4)
 
-**Status:** early version. The four tools work, also offline. See the [changelog](https://pagefang.com/changelog/).
+**Status:** early version. The four tools work, also offline. See the [changelog](CHANGELOG.md).
 
 ![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pagefang-en.gif)
 

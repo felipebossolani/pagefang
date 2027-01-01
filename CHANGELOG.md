@@ -2,6 +2,11 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
+## 0.1.4 (2027-01-01)
+
+- What's new opens in a window on the same page, instead of a page of its own.
+- The author section and the credit in the footer are gone from the page.
+
 ## 0.1.3 (2027-01-01)
 
 First version without the beta label.

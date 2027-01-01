@@ -12,14 +12,14 @@ function release(text, lang) {
   if (!match) throw new Error(`a release needs a version and a date: ${text}`);
   const [, version, date] = match;
   const day = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(date));
-  return `<h2 id="v${version}">${version} <time datetime="${date}">${day}</time></h2>`;
+  return `<h3>${version} <time datetime="${date}">${day}</time></h3>`;
 }
 
+/** Only the releases: the title and the note above them are for people reading the file. */
 export function changelogHtml(markdown, lang) {
-  return markdown.trim().split(/\n{2,}/).map((block) => {
-    if (block.startsWith("# ")) return `<h1>${inline(block.slice(2))}</h1>`;
+  return markdown.slice(markdown.indexOf("\n## ")).trim().split(/\n{2,}/).map((block) => {
     if (block.startsWith("## ")) return release(block.slice(3), lang);
     if (block.startsWith("- ")) return `<ul>${block.slice(2).split("\n- ").map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`;
     return `<p>${inline(block)}</p>`;
-  }).join("\n      ");
+  }).join("");
 }

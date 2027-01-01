@@ -2,6 +2,11 @@
 
 PageFang sigue el [Versionado Semántico](https://semver.org/lang/es/). Mientras la versión empiece por 0, todo puede cambiar.
 
+## 0.1.4 (2027-01-01)
+
+- Las novedades se abren en una ventana en la misma página, en vez de una página aparte.
+- La sección del autor y el crédito del pie ya no están en la página.
+
 ## 0.1.3 (2027-01-01)
 
 Primera versión sin la etiqueta de beta.

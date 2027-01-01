@@ -3,25 +3,34 @@ import { guardPrivacy } from "./guard.mjs";
 
 guardPrivacy();
 
-for (const [folder, lang, button, title] of [["", "en", "EN", "Changelog"], ["pt-br/", "pt-BR", "PT", "Novidades"], ["es/", "es", "ES", "Novedades"]]) {
-  test(`Should_OpenTheChangelog_When_LanguageIs_${lang}`, async ({ page, context, baseURL }) => {
-    await page.getByRole("button", { name: { EN: "English", PT: "Português", ES: "Español" }[button] }).click();
+const open = (page) => page.locator("#changelog-open").click();
+
+for (const [lang, button, title, day] of [["en", "English", "What's new", "January 1, 2027"], ["pt-BR", "Português", "Novidades", "1 de janeiro de 2027"], ["es", "Español", "Novedades", "1 de enero de 2027"]]) {
+  test(`Should_ShowTheChangelog_When_LanguageIs_${lang}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.getByRole("button", { name: button }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
-    const opened = context.waitForEvent("page");
-    await page.locator("#changelog").click();
-    const changelog = await opened;
-    const problems = [];
-    changelog.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
-    await changelog.reload();
-    expect(changelog.url()).toBe(new URL(`${folder}changelog/`, baseURL).href);
-    await expect(changelog.locator("html")).toHaveAttribute("lang", lang);
-    await expect(changelog.getByRole("heading", { level: 1 })).toHaveText(title);
-    await expect(changelog.locator("link[rel=canonical]")).toHaveAttribute("href", `https://pagefang.com/${folder}changelog/`);
-    expect(await changelog.content()).not.toContain("{{");
-    await changelog.setViewportSize({ width: 360, height: 740 });
-    expect(await changelog.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    expect(problems).toEqual([]);
-    await changelog.locator("header .quiet").click();
-    await expect(changelog).toHaveURL(new URL(folder, baseURL).href);
+    await open(page);
+    const dialog = page.getByRole("dialog", { name: title });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("[data-changelog]:visible")).toHaveCount(1);
+    await expect(dialog.locator("time:visible").first()).toHaveText(day);
+    const releases = dialog.locator(".releases");
+    expect(await releases.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await releases.evaluate((box) => box.scrollHeight - box.clientHeight)).toBeGreaterThan(0);
+    await dialog.getByRole("link").last().scrollIntoViewIfNeeded();
+    await expect(dialog.locator(".close")).toBeInViewport();
   });
 }
+
+test("Should_CloseTheChangelog_When_AskedInAnyUsualWay", async ({ page }) => {
+  const dialog = page.locator("#changelog");
+  for (const close of [() => dialog.locator(".close").click(), () => page.keyboard.press("Escape"), () => page.mouse.click(5, 5)]) {
+    await open(page);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("heading", { level: 2 }).click();
+    await expect(dialog).toBeVisible();
+    await close();
+    await expect(dialog).toBeHidden();
+  }
+});
