@@ -42,7 +42,7 @@ You need Node.js 22 or newer, clang 16 or newer, wasm-ld and **Blood 0.0.29** (p
 - Engine: 282 KB gzipped, no WASM imports.
 - Out of 2,616 files in the veraPDF corpus, 2,607 passed at every strength and 9 were refused with a reason (encrypted, damaged or not a PDF).
 
-More in [PDF support](docs/pdf-support.md) and [decisions](docs/decisions.md).
+More in [PDF support](docs/pdf-support.md), [benchmarks](docs/benchmarks.md) and [decisions](docs/decisions.md).
 
 ## Credits
 

@@ -42,7 +42,7 @@ Você precisa de Node.js 22 ou mais novo, clang 16 ou mais novo, wasm-ld e **Blo
 - Motor: 282 KB com gzip, sem imports de WASM.
 - Dos 2.616 arquivos do corpus veraPDF, 2.607 passaram em todas as forças e 9 foram recusados com motivo (protegidos, danificados ou que não são PDF).
 
-Mais em [suporte a PDF](docs/pdf-support.md) e [decisões](docs/decisions.md), em inglês.
+Mais em [suporte a PDF](docs/pdf-support.md), [medições](docs/benchmarks.md) e [decisões](docs/decisions.md), em inglês.
 
 ## Créditos
 
