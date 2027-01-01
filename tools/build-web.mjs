@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { changelogHtml, escape } from "./changelog.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -15,22 +16,27 @@ await copy("web", ".");
 const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const site = "https://pagefang.com/";
 const template = await readFile(path.join(root, "web/index.html"), "utf8");
-const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const changelogTemplate = await readFile(path.join(root, "changelog/page.html"), "utf8");
+const [, policy] = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(template);
 
 /** One static page per language, with the text already in place for slow networks and search engines. */
 async function writePage({ lang, folder, locale }) {
   const messages = JSON.parse(await readFile(path.join(root, `i18n/${lang}.json`), "utf8"));
-  const values = { ...messages, lang, locale, site, version, url: site + folder, root: folder ? "../" : "", page: folder ? lang : "" };
+  const values = { ...messages, lang, locale, site, version, policy, url: site + folder, root: folder ? "../" : "", page: folder ? lang : "" };
   const lookup = (key) => {
     if (values[key] === undefined) throw new Error(`missing text ${key} in ${lang}`);
     return escape(values[key]);
   };
-  const page = template
-    .replace(/\{\{([\w.]+)\}\}/g, (_, key) => lookup(key))
+  const fill = (source) => source.replace(/\{\{([\w.]+)\}\}/g, (_, key) => lookup(key));
+  const page = fill(template)
     .replace(/data-i18n-label="([\w.]+)"/g, (all, key) => `${all} aria-label="${lookup(key)}"`)
     .replace(/(data-i18n="([\w.]+)"[^>]*>)(?=<\/)/g, (_, tag, key) => tag + lookup(key));
-  await mkdir(path.join(dist, folder), { recursive: true });
+  const changes = await readFile(path.join(root, lang === "en" ? "CHANGELOG.md" : `changelog/${lang}.md`), "utf8");
+  const changelog = changelogTemplate.split("{{{changelog}}}").map(fill).join(changelogHtml(changes, lang))
+    .replace(`hreflang="${lang}" aria-label`, `hreflang="${lang}" aria-current="page" aria-label`);
+  await mkdir(path.join(dist, folder, "changelog"), { recursive: true });
   await writeFile(path.join(dist, folder, "index.html"), page);
+  await writeFile(path.join(dist, folder, "changelog/index.html"), changelog);
 }
 await Promise.all([
   { lang: "en", folder: "", locale: "en_US" },
@@ -72,7 +78,6 @@ async function writeServiceWorker() {
 }
 /** Repeats the page's policy as a header, which also binds the workers: they ignore the page's own tag. */
 async function writeHeaders() {
-  const [, policy] = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(template);
   await writeFile(path.join(dist, "_headers"), `/*
   Content-Security-Policy: ${policy}; frame-ancestors 'none'
   X-Content-Type-Options: nosniff

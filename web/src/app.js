@@ -1,5 +1,5 @@
 import { Feature, Status, Strength } from "./engine.js";
-import { currentLanguage, number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
+import { changelogAddress, currentLanguage, number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
 import { JobError, runJob } from "./job.js";
 import { MergeList } from "./merge.js";
 import { Organizer } from "./organize.js";
@@ -617,6 +617,7 @@ $("compare-page").addEventListener("change", drawComparison);
 for (const button of document.querySelectorAll(".other-file")) button.addEventListener("click", reset);
 async function switchLanguage(next, options) {
   await useLanguage(next, options);
+  document.querySelector("#changelog").href = changelogAddress();
   for (const button of document.querySelectorAll("[data-language]")) {
     button.setAttribute("aria-pressed", String(button.dataset.language === next));
   }

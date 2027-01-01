@@ -10,7 +10,7 @@ Formerly PDFang.
 
 **[Open PageFang](https://pagefang.com/)** · [Watch the video](docs/media/pagefang-en.mp4)
 
-**Status:** beta. The four tools work, also offline. See the [changelog](CHANGELOG.md).
+**Status:** early version. The four tools work, also offline. See the [changelog](https://pagefang.com/changelog/).
 
 ![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pagefang-en.gif)
 
@@ -51,7 +51,7 @@ More in [PDF support](docs/pdf-support.md), [benchmarks](docs/benchmarks.md) and
 
 Created by Felipe Bossolani: [X](https://x.com/felipebossolani), [GitHub](https://github.com/felipebossolani).
 
-Previews by [PDF.js](https://github.com/mozilla/pdf.js). Type set in [Archivo](https://github.com/Omnibus-Type/Archivo). Independent project, not affiliated with Blood, Adobe, Stirling PDF or BentoPDF.
+Previews by [PDF.js](https://github.com/mozilla/pdf.js). Type set in [Archivo](https://github.com/Omnibus-Type/Archivo).
 
 ## License
 

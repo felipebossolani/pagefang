@@ -1,0 +1,37 @@
+# Novedades
+
+PageFang sigue el [Versionado Semántico](https://semver.org/lang/es/). Mientras la versión empiece por 0, todo puede cambiar.
+
+## 0.1.3 (2027-01-01)
+
+Primera versión sin la etiqueta de beta.
+
+- Nueva página de novedades en el sitio, en inglés, portugués y español.
+- Sección del autor más corta, con un enlace a su sitio, y un pie de página más simple.
+- Hecho con Blood 0.0.30. El motor compilado es idéntico, byte a byte, al de la 0.1.0-beta.2.
+
+## 0.1.0-beta.2 (2027-01-01)
+
+PDFang ahora es **PageFang**, en [pagefang.com](https://pagefang.com). El motor funciona exactamente igual que antes.
+
+- Nombre, logo, imágenes para compartir y videos nuevos.
+- Servido por Cloudflare como archivos estáticos. La dirección anterior en github.io deja de funcionar.
+- La regla que bloquea conexiones con otros servidores ahora también cubre los procesos que leen el PDF.
+- Los archivos descargados terminan en `-pagefang.pdf`.
+
+## 0.1.0-beta.1 (2026-12-31)
+
+Primera beta pública.
+
+- **Reducir** con tres intensidades, con comparación de antes y después.
+- **Unir** archivos en cualquier orden, con rangos de páginas para cada uno.
+- **Dividir** por rangos, cada cierto número de páginas o una página por archivo, en ZIP.
+- **Organizar:** reordenar, girar y eliminar páginas, con deshacer y rehacer.
+- Cada archivo nuevo se vuelve a leer y se compara con el original antes de ofrecer la descarga.
+- Funciona sin internet después de la primera visita. Inglés, portugués y español.
+
+Límites conocidos:
+
+- Los PDF protegidos no se abren.
+- Unir y dividir no conservan marcadores ni campos de formulario editables. La página lo avisa antes.
+- No se ha probado en un teléfono real.

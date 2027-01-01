@@ -10,7 +10,7 @@ Antes se chamava PDFang.
 
 **[Abrir o PageFang](https://pagefang.com/pt-br/)** · [Ver o vídeo](docs/media/pagefang-pt-BR.mp4)
 
-**Situação:** beta. As quatro ferramentas funcionam, inclusive sem internet. Veja as [mudanças](CHANGELOG.md), em inglês.
+**Situação:** versão inicial. As quatro ferramentas funcionam, inclusive sem internet. Veja as [novidades](https://pagefang.com/pt-br/changelog/).
 
 ![Um PDF é solto na página, mordido por duas presas, e vai de 54,4 MB para 5,6 MB](docs/media/pagefang-pt-BR.gif)
 
@@ -51,7 +51,7 @@ Mais em [suporte a PDF](docs/pdf-support.md), [medições](docs/benchmarks.md) e
 
 Criado por Felipe Bossolani: [X](https://x.com/felipebossolani), [GitHub](https://github.com/felipebossolani).
 
-Prévias do [PDF.js](https://github.com/mozilla/pdf.js). Fonte [Archivo](https://github.com/Omnibus-Type/Archivo). Projeto independente, sem vínculo com Blood, Adobe, Stirling PDF ou BentoPDF.
+Prévias do [PDF.js](https://github.com/mozilla/pdf.js). Fonte [Archivo](https://github.com/Omnibus-Type/Archivo).
 
 ## Licença
 

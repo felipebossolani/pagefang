@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="{{lang}}">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="{{policy}}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#cdc4b6" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0c090a" media="(prefers-color-scheme: dark)">
+    <meta name="author" content="Felipe Bossolani">
+    <title>{{changelog.title}} | PageFang PDF</title>
+    <meta name="description" content="{{changelog.description}}">
+    <link rel="canonical" href="{{url}}changelog/">
+    <link rel="alternate" hreflang="en" href="{{site}}changelog/">
+    <link rel="alternate" hreflang="pt-BR" href="{{site}}pt-br/changelog/">
+    <link rel="alternate" hreflang="es" href="{{site}}es/changelog/">
+    <link rel="alternate" hreflang="x-default" href="{{site}}changelog/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="PageFang PDF">
+    <meta property="og:title" content="{{changelog.title}} | PageFang PDF">
+    <meta property="og:description" content="{{changelog.description}}">
+    <meta property="og:url" content="{{url}}changelog/">
+    <meta property="og:locale" content="{{locale}}">
+    <meta property="og:image" content="{{site}}cards/{{lang}}.png">
+    <meta property="og:image:alt" content="{{meta.card}}">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../{{root}}icons/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="../{{root}}icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="../{{root}}styles.css">
+  </head>
+  <body>
+    <header class="bar">
+      <a class="quiet" href="../"><span>{{changelog.open}}</span></a>
+      <nav class="languages" aria-label="{{language}}">
+        <a href="../{{root}}changelog/" lang="en" hreflang="en" aria-label="English">EN</a>
+        <a href="../{{root}}pt-br/changelog/" lang="pt-BR" hreflang="pt-BR" aria-label="Português">PT</a>
+        <a href="../{{root}}es/changelog/" lang="es" hreflang="es" aria-label="Español">ES</a>
+      </nav>
+    </header>
+    <main class="changelog">
+      {{{changelog}}}
+      <p><a href="https://github.com/felipebossolani/pagefang/releases" target="_blank" rel="noopener">{{changelog.releases}}</a></p>
+    </main>
+  </body>
+</html>

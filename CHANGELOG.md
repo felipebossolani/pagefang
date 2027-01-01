@@ -1,10 +1,14 @@
 # Changelog
 
-PageFang follows [Semantic Versioning](https://semver.org). While it is in beta, anything can still change.
+PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
-## Unreleased
+## 0.1.3 (2027-01-01)
 
-- Built with Blood 0.0.30. The compiled engine is byte for byte the same as in beta.2.
+First version without the beta label.
+
+- New changelog page on the site, in English, Portuguese and Spanish.
+- Shorter author section, with a link to the author's site, and a simpler footer.
+- Built with Blood 0.0.30. The compiled engine is byte for byte the same as in 0.1.0-beta.2.
 
 ## 0.1.0-beta.2 (2027-01-01)
 

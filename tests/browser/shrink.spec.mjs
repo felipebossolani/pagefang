@@ -287,6 +287,6 @@ test("Should_WarnFirst_When_TheFileIsLargeForTheDevice", async ({ page }) => {
 test("Should_ShowTheVersion_When_PageOpens", async ({ page }) => {
   const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
   const link = page.locator("footer .version");
-  await expect(link).toHaveText(`v${version}`);
-  await expect(link).toHaveAttribute("href", `https://github.com/felipebossolani/pagefang/releases/tag/v${version}`);
+  await expect(link).toHaveText(`What's new (v${version})`);
+  await expect(link).toHaveAttribute("href", /\/changelog\/$/);
 });
