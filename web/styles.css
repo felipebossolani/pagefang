@@ -258,3 +258,5 @@ dialog::backdrop { background: rgb(8 5 5 / 0.8); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.share-image { display: block; width: 100%; height: auto; margin-top: 1rem; }

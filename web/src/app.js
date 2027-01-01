@@ -5,12 +5,15 @@ import { MergeList } from "./merge.js";
 import { Organizer } from "./organize.js";
 import { everyPages, lossWasAnnounced, lossesOf, outputName, parseRanges, splitOutputs } from "./pages.js";
 import { comparePages, comparePairs, openPreview, renderPage } from "./preview.js";
+import { postUrl, shareCard, shareText } from "./share.js";
 import { zip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
 const TOOLS = ["shrink", "merge", "split", "organize"];
 /** Most pages drawn and compared as images in one job. The engine itself compares all of them. */
 const MAX_SAMPLE = 8;
+/** Above these, the page warns first. How they were chosen is in docs/benchmarks.md. */
+const LARGE = { phone: 50e6, desktop: 300e6 };
 const VIEWS = ["empty", "options", "work", "result", "error"];
 
 const ENGINE_ERRORS = {
@@ -84,6 +87,7 @@ function releaseResult() {
   current.after?.destroy();
   if (current.url) URL.revokeObjectURL(current.url);
   current.before = current.after = current.url = current.abort = null;
+  closeShare();
   $("download").removeAttribute("href");
   $("compare").replaceChildren();
 }
@@ -220,6 +224,9 @@ function describeOptions() {
   $("file-info").textContent = t(pages === 1 ? "file.info.one" : "file.info", { size: size(bytes), pages: number(pages) });
   for (const input of document.querySelectorAll("input[name=tool]")) input.disabled = several && input.value !== "merge";
   $("tools-one").hidden = !several;
+  const limit = matchMedia("(pointer: coarse)").matches ? LARGE.phone : LARGE.desktop;
+  $("notice-size").hidden = bytes <= limit;
+  $("notice-size").textContent = t("notice.size", { size: size(limit) });
   $("notice-pdfa").hidden = !(allFlags() & Feature.PDFA);
   $("start").textContent = t(`action.${tool}`);
   $("start").disabled = tool === "organize" && !organizer.list?.changed;
@@ -384,7 +391,7 @@ function showPagesResult(built, outputs, losses, sampled, trimmed) {
   const total = outputs.reduce((sum, { picks }) => sum + picks.length, 0);
   offer(blob, many ? outputName(items[0].file.name, "split", "zip") : outputs[0].name);
   $("evidence").hidden = $("download").hidden = false;
-  $("comparison").hidden = true;
+  $("comparison").hidden = $("share-open").hidden = true;
   $("result-images").textContent = "";
   $("left-out").hidden = losses.length === 0;
   say(() => {
@@ -401,6 +408,30 @@ function showPagesResult(built, outputs, losses, sampled, trimmed) {
     $("left-out").textContent = losses.length ? t("loss.done", { list: listOf(losses) }) : "";
   });
   show("result", $("result-title"));
+}
+
+let cardUrl = null;
+function closeShare() {
+  if ($("share").open) $("share").close();
+  if (cardUrl) URL.revokeObjectURL(cardUrl);
+  cardUrl = null;
+}
+
+async function openShare() {
+  const mine = current;
+  const { sizes } = mine;
+  const blob = await shareCard(sizes);
+  if (current !== mine || !mine.url) return;
+  closeShare();
+  cardUrl = URL.createObjectURL(blob);
+  const card = { files: [new File([blob], "pdfang.png", { type: "image/png" })], text: shareText(sizes) };
+  $("share-image").src = $("share-save").href = cardUrl;
+  $("share-image").alt = card.text;
+  $("share-post").href = postUrl(sizes);
+  $("share-send").hidden = !navigator.canShare?.(card);
+  // Rejects when the person closes the system's share sheet, which needs no message.
+  $("share-send").onclick = () => navigator.share(card).catch(() => {});
+  $("share").showModal();
 }
 
 function offer(blob, name) {
@@ -474,7 +505,7 @@ async function check(mine, blob, { report, tally }, strength, signal) {
 }
 
 function showLean() {
-  $("evidence").hidden = $("download").hidden = true;
+  $("evidence").hidden = $("download").hidden = $("share-open").hidden = true;
   $("result-images").textContent = "";
   say(() => {
     document.querySelector("#view-result .again").textContent = t("action.again");
@@ -488,7 +519,8 @@ async function showResult(blob, { report, tally }, pages) {
   const [{ file }] = current.items;
   setThickness(blob.size / file.size);
   offer(blob, outputName(file.name, "pdfang"));
-  $("evidence").hidden = $("download").hidden = $("comparison").hidden = false;
+  current.sizes = { before: file.size, after: blob.size };
+  $("evidence").hidden = $("download").hidden = $("comparison").hidden = $("share-open").hidden = false;
   $("left-out").hidden = true;
   $("compare-page").replaceChildren(...pages.map((page) => new Option(String(page), String(page))));
   if (tally.mostChangedPage) $("compare-page").value = String(tally.mostChangedPage);
@@ -579,6 +611,7 @@ for (const button of document.querySelectorAll(".again")) {
     showOptions();
   });
 }
+$("share-open").addEventListener("click", openShare);
 $("slider").addEventListener("input", moveSlider);
 $("compare-page").addEventListener("change", drawComparison);
 for (const button of document.querySelectorAll(".other-file")) button.addEventListener("click", reset);

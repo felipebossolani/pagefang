@@ -134,3 +134,21 @@ the page did not announce, the file is not offered.
 ## 20. ZIP files are stored, not compressed
 
 PDFs are already compressed. The writer is 60 lines, has no dependency, and refuses archives over 4 GB.
+
+## 21. The share card is drawn from two numbers
+
+The card is a canvas made from the size before and after. The code that draws it never receives the file,
+its name or its pages. Posting on X is a plain link that opens only when clicked, with the same numbers.
+
+## 22. Large files get a warning, not a block
+
+Above 300 MB on a computer, or 50 MB on a device with a touch screen, the page warns before starting.
+The numbers behind it are in [benchmarks.md](benchmarks.md). Blocking would be a guess about memory that
+the browser does not let us see, and a failure stops only the worker.
+
+## 23. Fuzzing edits files instead of inventing them
+
+`npm run test:fuzz` damages the generated fixtures with small edits, mostly of the same length, so the
+files stay readable enough to reach deep code. It runs all tools, limits time and memory, and has qpdf
+judge one accepted output in twenty. An output that fails the engine's own verification counts as a bug.
+Every case is one number, so `--only=<number>` repeats it. CI uses a new seed on each run.

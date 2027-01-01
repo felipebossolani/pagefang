@@ -156,5 +156,14 @@
   "checks.sample": "Pages also drawn and compared by image and text: {count} of {total}.",
   "error.file": "{name}: {reason}",
   "error.visual.softer": "A gentler strength may work.",
-  "error.unsupported.merge": "These files cannot be merged. Usually this means that more than one has layers, and joining them could show hidden content."
+  "error.unsupported.merge": "These files cannot be merged. Usually this means that more than one has layers, and joining them could show hidden content.",
+  "notice.size": "This is more than {size}. This device may run out of memory. If it does, only this work stops, and your original stays safe.",
+  "share.open": "Share the result",
+  "share.title": "Share the result",
+  "share.private": "The image has only the sizes and the percentage. Never the file name or its pages.",
+  "share.send": "Share",
+  "share.save": "Save the image",
+  "share.post": "Post on X",
+  "share.close": "Close",
+  "share.text": "My PDF went from {before} to {after} ({percent} smaller), without leaving my device. PDFang, by @felipebossolani"
 }

@@ -156,5 +156,14 @@
   "checks.sample": "Páginas también dibujadas y comparadas por imagen y texto: {count} de {total}.",
   "error.file": "{name}: {reason}",
   "error.visual.softer": "Una fuerza más suave puede funcionar.",
-  "error.unsupported.merge": "Estos archivos no se pueden unir. Normalmente, más de uno tiene capas, y unirlos podría mostrar contenido oculto."
+  "error.unsupported.merge": "Estos archivos no se pueden unir. Normalmente, más de uno tiene capas, y unirlos podría mostrar contenido oculto.",
+  "notice.size": "Esto supera los {size}. Este dispositivo puede quedarse sin memoria. Si pasa, solo se detiene este trabajo y tu original sigue a salvo.",
+  "share.open": "Compartir el resultado",
+  "share.title": "Compartir el resultado",
+  "share.private": "La imagen solo lleva los tamaños y el porcentaje. Nunca el nombre del archivo ni sus páginas.",
+  "share.send": "Compartir",
+  "share.save": "Guardar la imagen",
+  "share.post": "Publicar en X",
+  "share.close": "Cerrar",
+  "share.text": "Mi PDF pasó de {before} a {after} ({percent} menos), sin salir de mi dispositivo. PDFang, por @felipebossolani"
 }

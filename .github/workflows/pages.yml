@@ -48,6 +48,7 @@ jobs:
           blood test
       - run: npm run build:engine
       - run: npm test
+      - run: npm run test:fuzz -- --seconds=40 --workers=3 --seed=${{ github.run_number }}
       - run: npm run build:web
       - uses: actions/upload-artifact@v4
         with:

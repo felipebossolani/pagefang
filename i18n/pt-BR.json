@@ -156,5 +156,14 @@
   "checks.sample": "Páginas também desenhadas e comparadas por imagem e texto: {count} de {total}.",
   "error.file": "{name}: {reason}",
   "error.visual.softer": "Uma força mais suave pode funcionar.",
-  "error.unsupported.merge": "Estes arquivos não podem ser juntados. Em geral, mais de um tem camadas, e juntá-los poderia mostrar conteúdo escondido."
+  "error.unsupported.merge": "Estes arquivos não podem ser juntados. Em geral, mais de um tem camadas, e juntá-los poderia mostrar conteúdo escondido.",
+  "notice.size": "Isto passa de {size}. Este aparelho pode ficar sem memória. Se acontecer, só este trabalho para, e seu original continua a salvo.",
+  "share.open": "Compartilhar o resultado",
+  "share.title": "Compartilhar o resultado",
+  "share.private": "A imagem leva só os tamanhos e a porcentagem. Nunca o nome do arquivo nem as páginas.",
+  "share.send": "Compartilhar",
+  "share.save": "Salvar a imagem",
+  "share.post": "Postar no X",
+  "share.close": "Fechar",
+  "share.text": "Meu PDF foi de {before} para {after} ({percent} menor), sem sair do meu aparelho. PDFang, por @felipebossolani"
 }

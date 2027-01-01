@@ -103,6 +103,7 @@
             <label><input type="radio" name="tool" value="organize"><span data-i18n="tool.organize"></span></label>
           </fieldset>
           <p id="tools-one" class="soft" data-i18n="tool.one" hidden></p>
+          <p id="notice-size" class="notice" hidden></p>
           <p id="notice-pdfa" class="notice" data-i18n="notice.pdfa" hidden></p>
           <fieldset id="tool-shrink">
             <legend data-i18n="strength.title"></legend>
@@ -176,6 +177,7 @@
           <div class="actions">
             <a id="download" class="button primary large"></a>
             <button class="button large again"></button>
+            <button id="share-open" class="button large" data-i18n="share.open" hidden></button>
             <button class="button large other-file" data-i18n="file.other"></button>
           </div>
           <div id="evidence">
@@ -264,6 +266,17 @@
       <form method="dialog" class="actions">
         <button class="button primary" value="keep" autofocus data-i18n="signed.keep"></button>
         <button class="button" value="continue" data-i18n="signed.continue"></button>
+      </form>
+    </dialog>
+    <dialog id="share" aria-labelledby="share-title">
+      <h2 id="share-title" data-i18n="share.title"></h2>
+      <img id="share-image" class="share-image" width="1200" height="630" alt="">
+      <p data-i18n="share.private"></p>
+      <form method="dialog" class="actions">
+        <button id="share-send" type="button" class="button primary" data-i18n="share.send" hidden></button>
+        <a id="share-save" class="button" download="pdfang.png" data-i18n="share.save"></a>
+        <a id="share-post" class="button" target="_blank" rel="noopener" data-i18n="share.post"></a>
+        <button class="button" value="close" data-i18n="share.close"></button>
       </form>
     </dialog>
   </body>

@@ -9,6 +9,9 @@ export default defineConfig({
   outputDir: "test-results",
   fullyParallel: true,
   workers: process.env.CI ? 2 : 6,
+  // A job draws and compares pages, which takes longer than the default 5 s on a busy machine.
+  expect: { timeout: 20_000 },
+  timeout: 60_000,
   use: { baseURL: `http://localhost:${port}/`, locale: "en-US", serviceWorkers: "block" },
   projects: [
     { name: "chromium", use: devices["Desktop Chrome"] },

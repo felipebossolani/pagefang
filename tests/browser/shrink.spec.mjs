@@ -253,3 +253,33 @@ for (const [folder, lang, text] of [["", "en", "Choose a PDF"], ["pt-br/", "pt-B
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test("Should_ShareOnlySizes_When_ResultIsShared", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(withPhoto, "divorce-agreement.pdf"));
+  await page.getByRole("button", { name: "Shrink" }).click();
+  await page.getByRole("button", { name: "Share the result" }).click();
+  await expect(page.locator("#share")).toBeVisible();
+  const card = await page.locator("#share-image").evaluate(async (image) => {
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight, alt: image.alt };
+  });
+  expect(card).toMatchObject({ width: 1200, height: 630 });
+  expect(card.alt).toMatch(/^My PDF went from [\d.]+ [kM]B to [\d.]+ [kM]B \(\d+% smaller\).* by @felipebossolani$/);
+  const post = new URL(await page.locator("#share-post").getAttribute("href"));
+  expect([...post.searchParams]).toEqual([["text", card.alt], ["url", "https://felipebossolani.github.io/pdfang/"]]);
+  expect(await page.locator("#share").innerHTML()).not.toContain("divorce");
+  const waiting = page.waitForEvent("download");
+  await page.locator("#share-save").click();
+  expect((await waiting).suggestedFilename()).toBe("pdfang.png");
+});
+
+test("Should_WarnFirst_When_TheFileIsLargeForTheDevice", async ({ page }) => {
+  await page.setInputFiles("#file", pdf(withPhoto));
+  await expect(page.locator("#notice-size")).toBeHidden();
+  await page.getByRole("button", { name: "Choose another file" }).first().click();
+  // Same document, reported as 301 MB: only the size decides the warning.
+  await page.evaluate(() => Object.defineProperty(File.prototype, "size", { get: () => 301e6 }));
+  await page.setInputFiles("#file", pdf(withPhoto));
+  await expect(page.locator("#notice-size")).toContainText("300.0 MB");
+  await expect(page.locator("#start")).toBeEnabled();
+});
