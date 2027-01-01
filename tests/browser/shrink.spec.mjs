@@ -94,7 +94,7 @@ test("Should_StayUsable_When_TheEngineCrashes", async ({ page, context }) => {
 /** Runs the same visual gate the app uses, on two files given by the test. */
 const compare = (page, before, after, numbers, strength) =>
   page.evaluate(async ([one, two, list, level]) => {
-    const { comparePages, openPreview } = await import("./src/preview.js");
+    const { comparePages, openPreview } = await import(new URL("preview.js", document.querySelector("script[type=module]").src).href);
     const blob = (text) => new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]);
     const [a, b] = [await openPreview(blob(one)), await openPreview(blob(two))];
     const verdict = await comparePages(a.pdf, b.pdf, list ?? Array.from({ length: a.pdf.numPages }, (_, i) => i + 1), level);

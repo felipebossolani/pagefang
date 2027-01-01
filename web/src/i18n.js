@@ -1,6 +1,9 @@
 const LANGUAGES = ["en", "pt-BR", "es"];
 const STORAGE_KEY = "pagefang-lang";
 
+// The site's front page. This file sits in v/<version>/src/.
+export const ROOT = new URL("../../../", import.meta.url);
+
 let language = "en";
 let messages = {};
 
@@ -37,6 +40,7 @@ export async function useLanguage(next, { remember = false } = {}) {
     }
   }
   for (const element of document.querySelectorAll("[data-i18n]")) element.textContent = t(element.dataset.i18n);
+  for (const element of document.querySelectorAll("[data-i18n-href]")) element.href = new URL(t(element.dataset.i18nHref), ROOT).href;
   for (const element of document.querySelectorAll("[data-i18n-label]")) element.setAttribute("aria-label", t(element.dataset.i18nLabel));
 }
 

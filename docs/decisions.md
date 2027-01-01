@@ -188,3 +188,22 @@ fails when a language misses a release or an item, or when the newest entry is n
 The build puts the text of every language inside the page, so the dialog follows the language buttons and always
 matches the styles it came with. Version 0.1.3 had separate pages: visitors with the previous offline copy got
 the new page with the old styles.
+
+## 29. Assets live in a folder named after their content
+
+Scripts, styles, texts, fonts and the engine are published under `v/<hash>/`, and pages point there. An old
+offline copy can no longer pair a new page with old styles, which happened in 0.1.3. The files never change, so
+they are cached for a year. Only the current folder is published: a page left open across a release uses its
+offline copy.
+
+## 30. One page per tool and a few articles, not one page per search term
+
+Each tool has one page per language, with the tool ready to use. Google treats many near-identical pages as spam.
+Articles exist only for what we can show ourselves: a test, a measurement or a documented limit. Addresses, titles
+and questions live in `i18n/`, article text in `articles/`, and the tests check that every language has all of them.
+There is no llms.txt: Google says it ignores the file, and no other gain was found.
+
+## 31. Visibility is measured without touching visitors
+
+Search Console and Bing Webmaster Tools report searches with no script on the page. docs/visibility.md lists the
+questions asked by hand each month.

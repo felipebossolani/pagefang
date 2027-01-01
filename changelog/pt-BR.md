@@ -2,6 +2,13 @@
 
 O PageFang segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começar com 0, tudo ainda pode mudar.
 
+## 0.2.0 (2027-01-01)
+
+- Uma página para cada ferramenta: diminuir, juntar, dividir e organizar, com passo a passo e respostas. A ferramenta funciona ali mesmo.
+- Três artigos: como saber se um site envia o seu PDF, o PageFang medido contra o Ghostscript e o que um PDF pode perder.
+- As atualizações não se misturam mais com os arquivos salvos para uso sem internet.
+- Mapa do site, regras para robôs e dados estruturados, para que buscadores e assistentes de IA encontrem as páginas.
+
 ## 0.1.4 (2027-01-01)
 
 - As novidades abrem em uma janela na mesma página, em vez de uma página separada.

@@ -64,12 +64,12 @@ test("Should_BlockEveryConnection_When_ThePageCallsOut", async ({ page }) => {
   expect(seen).toEqual([]);
 });
 
-for (const script of ["src/worker.js", "vendor/pdfjs/pdf.worker.min.mjs"]) {
+for (const script of ["worker.js", "../vendor/pdfjs/pdf.worker.min.mjs"]) {
   test(`Should_BlockEveryConnection_When_TheWorkerCallsOut_${script}`, async ({ page, browserName }) => {
     await page.goto("./");
     await page.waitForSelector("html[data-ready]");
     const started = page.waitForEvent("worker");
-    await page.evaluate((url) => { window.probe = new Worker(new URL(url, location.href), { type: "module" }); }, script);
+    await page.evaluate((url) => { window.probe = new Worker(new URL(url, document.querySelector("script[type=module]").src), { type: "module" }); }, script);
     // Firefox crashes when the test tool, not the worker, asks for a module. The page test covers that path.
     await (await started).evaluate(callOut, { outside, modules: browserName !== "firefox" });
     expect(seen).toEqual([]);

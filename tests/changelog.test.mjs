@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { changelogHtml } from "../tools/changelog.mjs";
+import { changelogHtml } from "../tools/markdown.mjs";
 
 const read = (name) => readFile(new URL(`../${name}`, import.meta.url), "utf8");
 /** The releases, and the kind of each line in order: what has to be equal in every language. */

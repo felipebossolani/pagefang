@@ -2,6 +2,13 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
+## 0.2.0 (2027-01-01)
+
+- A page for each tool: compress, merge, split and organize, with steps and answers. The tool works right there.
+- Three articles: how to tell if a site uploads your PDF, PageFang measured against Ghostscript, and what a PDF can lose.
+- Updates no longer mix with files saved for offline use.
+- Sitemap, crawler rules and structured data, so that search engines and AI assistants can find the pages.
+
 ## 0.1.4 (2027-01-01)
 
 - What's new opens in a window on the same page, instead of a page of its own.

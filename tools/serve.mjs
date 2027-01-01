@@ -9,11 +9,11 @@ const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist
 const port = Number(process.argv[2] ?? 4173);
 const types = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
-  ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".json": "application/json", ".wasm": "application/wasm",
+  ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain", ".wasm": "application/wasm",
 };
 
-// The same rules the host applies. Only the one block the build writes is understood.
-const headers = Object.fromEntries((await readFile(path.join(dist, "_headers"), "utf8")).split("\n").slice(1).filter(Boolean)
+// The same rules the host applies. Only the first block, for every file, is read.
+const headers = Object.fromEntries((await readFile(path.join(dist, "_headers"), "utf8")).split("\n\n")[0].split("\n").slice(1)
   .map((line) => [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()]));
 
 createServer(async (request, response) => {

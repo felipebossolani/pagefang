@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{lang}}" data-page-language="{{page}}">
+<html lang="{{lang}}" data-page-language="{{page}}" data-tool="{{tool}}">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
@@ -7,21 +7,18 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#cdc4b6" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0c090a" media="(prefers-color-scheme: dark)">
-    <title>{{meta.title}}</title>
-    <meta name="description" content="{{meta.description}}">
+    <title>{{title}}</title>
+    <meta name="description" content="{{description}}">
     <link rel="canonical" href="{{url}}">
-    <link rel="alternate" hreflang="en" href="{{site}}">
-    <link rel="alternate" hreflang="pt-BR" href="{{site}}pt-br/">
-    <link rel="alternate" hreflang="es" href="{{site}}es/">
-    <link rel="alternate" hreflang="x-default" href="{{site}}">
+    {{{alternates}}}
     <link rel="icon" href="{{root}}icons/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="{{root}}icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="{{root}}icons/apple-touch-icon.png">
     <link rel="manifest" href="{{root}}manifest.webmanifest">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="PageFang PDF">
-    <meta property="og:title" content="{{meta.title}}">
-    <meta property="og:description" content="{{meta.description}}">
+    <meta property="og:title" content="{{title}}">
+    <meta property="og:description" content="{{description}}">
     <meta property="og:url" content="{{url}}">
     <meta property="og:locale" content="{{locale}}">
     <meta property="og:image" content="{{site}}cards/{{lang}}.png">
@@ -29,20 +26,21 @@
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="{{meta.card}}">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="{{meta.title}}">
-    <meta name="twitter:description" content="{{meta.description}}">
+    <meta name="twitter:title" content="{{title}}">
+    <meta name="twitter:description" content="{{description}}">
     <meta name="twitter:image" content="{{site}}cards/{{lang}}.png">
     <meta name="twitter:image:alt" content="{{meta.card}}">
-    <link rel="preload" href="{{root}}fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="{{root}}styles.css">
-    <link rel="modulepreload" href="{{root}}src/engine.js">
-    <link rel="modulepreload" href="{{root}}src/i18n.js">
-    <link rel="modulepreload" href="{{root}}src/job.js">
-    <link rel="modulepreload" href="{{root}}src/merge.js">
-    <link rel="modulepreload" href="{{root}}src/organize.js">
-    <link rel="modulepreload" href="{{root}}src/pages.js">
-    <link rel="modulepreload" href="{{root}}src/preview.js">
-    <script type="module" src="{{root}}src/app.js"></script>
+    <link rel="preload" href="{{assets}}fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{assets}}styles.css">
+    <link rel="modulepreload" href="{{assets}}src/engine.js">
+    <link rel="modulepreload" href="{{assets}}src/i18n.js">
+    <link rel="modulepreload" href="{{assets}}src/job.js">
+    <link rel="modulepreload" href="{{assets}}src/merge.js">
+    <link rel="modulepreload" href="{{assets}}src/organize.js">
+    <link rel="modulepreload" href="{{assets}}src/pages.js">
+    <link rel="modulepreload" href="{{assets}}src/preview.js">
+    <script type="module" src="{{assets}}src/app.js"></script>
+    {{{data}}}
   </head>
   <body data-view="empty">
     <svg width="0" height="0" class="defs" aria-hidden="true">
@@ -86,7 +84,7 @@
         <p id="status" class="hidden-label" role="status"></p>
 
         <section id="view-empty" class="center">
-          <h1 data-i18n="tagline"></h1>
+          <h1 data-i18n="{{heading}}"></h1>
           <p class="lead"><strong data-i18n="privacy"></strong> <a href="#proof" data-i18n="privacy.check"></a></p>
           <input id="file" type="file" accept="application/pdf,.pdf" multiple class="hidden-label">
           <label for="file" class="button primary large" data-i18n="drop.button"></label>
@@ -217,6 +215,34 @@
       <div class="stack" aria-hidden="true"></div>
     </main>
 
+    <!-- guide -->
+    <section class="story" aria-labelledby="guide-title">
+      <h2 id="guide-title" data-i18n="guide.{{tool}}.how"></h2>
+      <div>
+        <p data-i18n="guide.{{tool}}.answer"></p>
+        <ol class="steps">
+          <li data-i18n="guide.{{tool}}.s1"></li>
+          <li data-i18n="guide.{{tool}}.s2"></li>
+          <li data-i18n="guide.{{tool}}.s3"></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="story" aria-labelledby="questions-title">
+      <h2 id="questions-title" data-i18n="guide.questions"></h2>
+      <div class="questions">
+        <h3 data-i18n="guide.{{tool}}.q1"></h3>
+        <p data-i18n="guide.{{tool}}.a1"></p>
+        <h3 data-i18n="guide.{{tool}}.q2"></h3>
+        <p data-i18n="guide.{{tool}}.a2"></p>
+        <h3 data-i18n="guide.{{tool}}.q3"></h3>
+        <p data-i18n="guide.{{tool}}.a3"></p>
+        <h3 data-i18n="guide.{{tool}}.q4"></h3>
+        <p data-i18n="guide.{{tool}}.a4"></p>
+      </div>
+    </section>
+    <!-- /guide -->
+
     <section id="proof" class="story" aria-labelledby="proof-title">
       <h2 id="proof-title" data-i18n="proof.title"></h2>
       <div>
@@ -243,6 +269,25 @@
     </section>
 
     <footer>
+      <nav class="site-map" data-i18n-label="map.title">
+        <div>
+          <h2 data-i18n="map.tools"></h2>
+          <ul>
+            <li><a data-i18n-href="path.shrink" data-i18n="map.shrink"></a></li>
+            <li><a data-i18n-href="path.merge" data-i18n="map.merge"></a></li>
+            <li><a data-i18n-href="path.split" data-i18n="map.split"></a></li>
+            <li><a data-i18n-href="path.organize" data-i18n="map.organize"></a></li>
+          </ul>
+        </div>
+        <div>
+          <h2 data-i18n="map.articles"></h2>
+          <ul>
+            <li><a data-i18n-href="path.upload" data-i18n="map.upload"></a></li>
+            <li><a data-i18n-href="path.ghostscript" data-i18n="map.ghostscript"></a></li>
+            <li><a data-i18n-href="path.losses" data-i18n="map.losses"></a></li>
+          </ul>
+        </div>
+      </nav>
       <button id="changelog-open" type="button" class="version"><span data-i18n="changelog.title"></span> (v{{version}})</button>
     </footer>
 

@@ -1,6 +1,9 @@
 # Personal documents: never commit
 private-samples/
 
+# Drafts of launch posts
+launch/
+
 # Blood
 .blood/
 

@@ -1,5 +1,5 @@
 import { Feature, Status, Strength } from "./engine.js";
-import { currentLanguage, number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
+import { ROOT, currentLanguage, number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
 import { JobError, runJob } from "./job.js";
 import { MergeList } from "./merge.js";
 import { Organizer } from "./organize.js";
@@ -153,7 +153,7 @@ function showProblems(problems) {
 async function open(files) {
   releaseResult();
   organizer.close();
-  const mine = (current = { items: [], tool: "shrink" });
+  const mine = (current = { items: [], tool: document.documentElement.dataset.tool || "shrink" });
   const abort = (mine.abort = new AbortController());
   say(() => { $("work-title").textContent = t("file.reading"); });
   $("work-saved").textContent = "";
@@ -654,4 +654,4 @@ addEventListener("online", showConnection);
 addEventListener("offline", showConnection);
 showConnection();
 // Private windows can refuse this. The page then simply needs a network.
-navigator.serviceWorker?.register(new URL("../sw.js", import.meta.url)).catch(() => {});
+navigator.serviceWorker?.register(new URL("sw.js", ROOT)).catch(() => {});
