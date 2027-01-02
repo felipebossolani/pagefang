@@ -33,10 +33,11 @@ const card = (messages) => `<style>
   .jaw { position: absolute; z-index: 1; left: 90px; top: 88px; width: 1020px; }
   .letters { fill: #f3ebdd; clip-path: url(#bite); paint-order: stroke; stroke: #0c090a; stroke-width: 3px; }
   .holes { fill: #b00d20; }
-  .sheet { position: absolute; left: 90px; top: 282px; width: 1020px; height: 348px; padding: 108px 40px 0; background: #f3ebdd; color: #17100f; text-align: center; }
+  .sheet { position: absolute; left: 90px; top: 282px; width: 1020px; height: 348px; padding: 74px 40px 0; background: #f3ebdd; color: #17100f; text-align: center; }
   h1 { font-size: 76px; font-stretch: 65%; font-weight: 900; line-height: 1; letter-spacing: -0.01em; word-spacing: 0.08em; text-wrap: balance; }
-  p { margin-top: 22px; color: #b00d20; font-size: 34px; font-weight: 800; font-stretch: 80%; }
-</style>${jaw}<div class="sheet"><h1>${messages.tagline}</h1><p>${messages["meta.by"]}</p></div>`;
+  p { display: flex; justify-content: center; align-items: center; gap: 32px; margin-top: 22px; color: #b00d20; font-size: 30px; font-weight: 800; font-stretch: 80%; }
+  strong { padding: 14px 26px 16px; background: #b00d20; color: #fff; font-size: 36px; font-weight: 850; }
+</style>${jaw}<div class="sheet"><h1>${messages.tagline}</h1><p><strong>${messages["meta.cta"]}</strong>${messages["meta.by"]}</p></div>`;
 
 await Promise.all([
   draw("icons/favicon-32.png", 32, 32, tile),

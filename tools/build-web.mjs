@@ -81,7 +81,7 @@ const appData = (messages, url, lang) => data({
 });
 const articleData = (messages, url, lang, name, headline) => data({
   "@type": "Article", headline, url, description: messages[`article.${name}.description`], inLanguage: lang,
-  datePublished: "2027-01-01", dateModified: ARTICLES[name], image: `${site}cards/${lang}.png`,
+  datePublished: "2027-01-01", dateModified: ARTICLES[name], image: `${site}cards/${lang}.png?v=2`,
   publisher: { "@type": "Organization", name: "PageFang", url: site, logo: `${site}icons/icon-512.png` },
 });
 const alternates = (key) => [...LANGUAGES, { lang: "x-default" }]

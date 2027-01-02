@@ -43,6 +43,9 @@ for (const [lang, text] of Object.entries(texts)) {
       });
       expect.soft(facts.overflow, folder).toBeLessThanOrEqual(0);
       expect.soft(facts.description, folder).toBeGreaterThan(70);
+      // Link previews and search results cut longer texts.
+      expect.soft(facts.description, folder).toBeLessThanOrEqual(125);
+      expect.soft((await page.title()).length, folder).toBeLessThanOrEqual(60);
       for (const url of new Set(facts.links.filter((link) => link.startsWith(baseURL)))) expect.soft((await request.get(url)).ok(), url).toBe(true);
     }
     expect(titles.size).toBe(paths.length);
