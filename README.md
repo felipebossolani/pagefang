@@ -21,7 +21,7 @@ Formerly PDFang.
 - **Split:** chosen ranges, every few pages, one file per page, or parts up to a size, in a ZIP.
 - **Organize:** drag, rotate and delete pages, with undo and redo. Works with mouse, touch and keyboard.
 - **Photos to PDF:** JPG and PNG, one per page, in full quality and without the location and camera data stored in them.
-- **PDF to JPG or PNG:** the pages you choose, for screens or for printing. Each image is opened again and compared with the drawn page.
+- **PDF to JPG or PNG:** the pages you choose, for screens or for printing. Each image is opened again and compared with the drawn page. If a JPG would blur colored text, that page comes as PNG.
 - In a PDF, text, vectors and fonts are never turned into images. Forms, bookmarks, links, attachments and tags are kept.
 - When something cannot go along in a merge or a split, such as attachments or forms, the page says so before you start.
 - Before offering a download, it reads the new file back, compares it with the original, and draws sampled pages of both. If something does not match, there is no download.

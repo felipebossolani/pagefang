@@ -21,7 +21,7 @@ Antes se chamava PDFang.
 - **Dividir:** trechos escolhidos, a cada tantas páginas, um arquivo por página ou partes de até um tamanho, em um ZIP.
 - **Organizar:** arraste, gire e apague páginas, com desfazer e refazer. Funciona com mouse, toque e teclado.
 - **Fotos em PDF:** JPG e PNG, uma por página, com a qualidade original e sem os dados de local e câmera gravados nelas.
-- **PDF para JPG ou PNG:** as páginas que você escolher, para tela ou impressão. Cada imagem é aberta de novo e comparada com a página desenhada.
+- **PDF para JPG ou PNG:** as páginas que você escolher, para tela ou impressão. Cada imagem é aberta de novo e comparada com a página desenhada. Se o JPG fosse borrar texto colorido, aquela página sai em PNG.
 - Em um PDF, texto, vetores e fontes nunca viram imagem. Formulários, marcadores, links, anexos e tags continuam no arquivo.
 - Quando algo não pode ir junto ao juntar ou dividir, como anexos e formulários, a página avisa antes de começar.
 - Antes de oferecer o download, ele relê o arquivo novo, compara com o original e desenha algumas páginas dos dois. Se algo não bater, não há download.

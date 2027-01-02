@@ -333,7 +333,7 @@
   "loss.title.images": "This will not go into the images: {list}.",
   "loss.done.images": "This did not go into the images: {list}.",
   "error.draw": "We could not draw the pages of this PDF.",
-  "error.draw.page": "We could not make a faithful image of page {page}, so we stopped. PNG, a lower resolution or fewer pages may help.",
+  "error.draw.page": "We could not make a faithful image of page {page}, so we stopped. A lower resolution or fewer pages may help.",
   "feedback.open": "Report or suggest",
   "feedback.wrong": "Something wrong? Tell us",
   "feedback.title": "Tell us",
@@ -357,5 +357,6 @@
   "guide.images.q3": "Can I still select the text?",
   "guide.images.a3": "No. An image has no text to select, no links and no digital signature. Keep the PDF if you need any of them.",
   "guide.images.q4": "Can I get back to a PDF?",
-  "guide.images.a4": "Yes, open the images here to make a new PDF. It will have pictures of the pages, not the original text."
+  "guide.images.a4": "Yes, open the images here to make a new PDF. It will have pictures of the pages, not the original text.",
+  "result.sharpened": "Pages saved as PNG, because a JPG would blur their colored text: {count}."
 }

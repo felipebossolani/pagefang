@@ -333,7 +333,7 @@
   "loss.title.images": "Esto no pasará a las imágenes: {list}.",
   "loss.done.images": "Esto no pasó a las imágenes: {list}.",
   "error.draw": "No pudimos dibujar las páginas de este PDF.",
-  "error.draw.page": "No pudimos hacer una imagen fiel de la página {page}, así que paramos. PNG, una resolución menor o menos páginas pueden ayudar.",
+  "error.draw.page": "No pudimos hacer una imagen fiel de la página {page}, así que paramos. Una resolución menor o menos páginas pueden ayudar.",
   "feedback.open": "Avisar o sugerir",
   "feedback.wrong": "¿Algo va mal? Cuéntanos",
   "feedback.title": "Cuéntanos",
@@ -357,5 +357,6 @@
   "guide.images.q3": "¿Puedo seguir seleccionando el texto?",
   "guide.images.a3": "No. Una imagen no tiene texto para seleccionar, ni enlaces, ni firma digital. Guarda el PDF si necesitas algo de eso.",
   "guide.images.q4": "¿Puedo volver a un PDF?",
-  "guide.images.a4": "Sí, abre las imágenes aquí para crear un PDF nuevo. Tendrá fotos de las páginas, no el texto original."
+  "guide.images.a4": "Sí, abre las imágenes aquí para crear un PDF nuevo. Tendrá fotos de las páginas, no el texto original.",
+  "result.sharpened": "Páginas guardadas en PNG, porque el JPG haría borroso el texto de color: {count}."
 }

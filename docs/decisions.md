@@ -264,6 +264,7 @@ the drawing was not compared with another reader. What is checked is the saved i
 
 JPEG quality is 0.92. Chromium stores color at half the resolution below quality 1, and small colored text moved up
 to 39 levels in a block. The limit is 12, so such a page is saved again at quality 1, where the worst was 0.7.
+WebKit blurs color at every quality (worst block 36), so there the page is saved as PNG and the result says so.
 Scans stay at 0.92 (worst block 7.4). PNG must match exactly, with the usual 2 levels for noisy canvas reads.
 
 ## 40. Feedback goes to GitHub issues

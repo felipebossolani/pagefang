@@ -170,21 +170,38 @@ test("Should_NameNothingPrivate_When_OpeningFeedback", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
-test("Should_AcceptItsOwnImages_When_ThePageIsHardToSave", async ({ page }) => {
-  // Thin lines and small text in strong colors lose the most in a JPG.
-  const stripes = () => ({ content: Array.from({ length: 300 }, (_, i) => `${["1 0 0", "0 0 1", "0 1 0", "1 0 1"][i % 4]} rg ${50 + i * 1.7} 60 0.8 700 re f`).join("\n") });
-  const print = () => ({ content: Array.from({ length: 90 }, (_, i) => `${["1 0 0", "0 0 1", "0 0.5 0"][i % 3]} rg BT /F1 5 Tf 50 ${780 - i * 8} Td (Small colored print that is hard to keep 0123456789 and goes on and on) Tj ET`).join("\n") });
-  const file = simple({ pages: [stripes, print, scan, textPage(0)] }).bytes;
-  const worst = await page.evaluate(async (text) => {
+// Thin lines and small text in strong colors lose the most in a JPG.
+const stripes = () => ({ content: Array.from({ length: 300 }, (_, i) => `${["1 0 0", "0 0 1", "0 1 0", "1 0 1"][i % 4]} rg ${50 + i * 1.7} 60 0.8 700 re f`).join("\n") });
+const print = () => ({ content: Array.from({ length: 90 }, (_, i) => `${["1 0 0", "0 0 1", "0 0.5 0"][i % 3]} rg BT /F1 5 Tf 50 ${780 - i * 8} Td (Small colored print that is hard to keep 0123456789 and goes on and on) Tj ET`).join("\n") });
+const hard = simple({ pages: [stripes, print, scan, textPage(0)] }).bytes;
+
+test("Should_AcceptOnlyFaithfulImages_When_ThePageIsHardToSave", async ({ page }) => {
+  const all = await page.evaluate(async (text) => {
     const { openPreview, pageImage } = await import(new URL("preview.js", document.querySelector("script[type=module]").src).href);
     const { pdf } = await openPreview(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
-    const all = [];
+    const made = [];
     for (const type of ["image/jpeg", "image/png"]) for (const dpi of [150, 300]) for (const number of [1, 2, 3, 4]) {
-      const { ok, pixel, mean, smooth, block } = await pageImage(pdf, number, dpi, type);
-      all.push({ type, dpi, number, ok, pixel, mean, smooth, block });
+      const { ok, reason, pixel, mean, smooth, block } = await pageImage(pdf, number, dpi, type);
+      made.push({ type, dpi, number, ok, reason, pixel, mean, smooth, block });
     }
-    return all;
-  }, Buffer.from(file).toString("base64"));
-  if (process.env.SHOW_DIFFERENCES) for (const one of worst) console.log(test.info().project.name, JSON.stringify(one));
-  expect(worst.filter(({ ok }) => !ok)).toEqual([]);
+    return made;
+  }, Buffer.from(hard).toString("base64"));
+  if (process.env.SHOW_DIFFERENCES) for (const one of all) console.log(test.info().project.name, JSON.stringify(one));
+  // WebKit has no JPG without blurred colors, so there the first two pages must be refused.
+  const mayRefuse = ({ type, number }) => test.info().project.name === "webkit" && type === "image/jpeg" && number <= 2;
+  expect(all.filter((one) => !one.ok && !mayRefuse(one))).toEqual([]);
+});
+
+test("Should_SaveAsPng_When_AJpgWouldBlurThePage", async ({ page }) => {
+  // What Safari does: color at half the resolution, whatever the quality asked for.
+  await page.evaluate(() => {
+    const save = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (done, type) { save.call(this, done, type, 0.3); };
+  });
+  await page.setInputFiles("#file", pdf(hard));
+  await choose(page, { pages: "2, 4" });
+  const { bytes } = await create(page);
+  await expect(page.locator("#result-title")).toHaveText("2 images");
+  await expect(page.locator("#result-limit")).toContainText("saved as PNG");
+  expect(bytes.includes("report-2.png")).toBe(true);
 });

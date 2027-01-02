@@ -498,19 +498,25 @@ async function startImages(mine) {
     if (preview.pdf.numPages !== item.report.pages) throw new CheckError("error.draw");
     const images = [];
     let reduced = 0;
+    let sharpened = 0;
     for (const { name, page } of outputs) {
       abort.signal.throwIfAborted();
-      const made = await pageImage(preview.pdf, page + 1, dpi, type).catch(() => { throw new CheckError("error.draw.page", { page: number(page + 1) }); });
+      const save = (kind) => pageImage(preview.pdf, page + 1, dpi, kind).catch(() => { throw new CheckError("error.draw.page", { page: number(page + 1) }); });
+      let made = await save(type);
+      // Safari blurs small colored text in every JPG. A PNG keeps it.
+      const sharper = type === "image/jpeg" && made.reason === "pixels";
+      if (sharper) made = await save("image/png");
       if (made.reason === "unreadable") throw new CheckError("error.unreadable");
       if (!made.ok) throw new CheckError("error.draw.page", { page: number(page + 1) });
       if (made.reduced) reduced++;
-      images.push({ name, bytes: made.blob, crc: outputs.length > 1 ? crc32(new Uint8Array(await made.blob.arrayBuffer())) : 0 });
+      if (sharper) sharpened++;
+      images.push({ name: sharper ? name.replace(/jpg$/, "png") : name, bytes: made.blob, crc: outputs.length > 1 ? crc32(new Uint8Array(await made.blob.arrayBuffer())) : 0 });
       done = images.length;
       $("progress").value = done / outputs.length;
       redraw();
     }
     if (current !== mine || abort.signal.aborted) return;
-    showImages(images, losses, reduced, item.file.name);
+    showImages(images, losses, { reduced, sharpened }, item.file.name);
   } catch (error) {
     stopped(mine, abort, error);
   } finally {
@@ -518,7 +524,7 @@ async function startImages(mine) {
   }
 }
 
-function showImages(images, losses, reduced, fileName) {
+function showImages(images, losses, { reduced, sharpened }, fileName) {
   const many = images.length > 1;
   const blob = many ? zip(images) : images[0].bytes;
   offer(blob, many ? outputName(fileName, "images", "zip") : images[0].name);
@@ -526,12 +532,13 @@ function showImages(images, losses, reduced, fileName) {
   $("evidence").hidden = $("download").hidden = $("left-out").hidden = false;
   $("comparison").hidden = $("share-open").hidden = $("shrink-next").hidden = true;
   $("send").hidden = current.shared.files.length === 0 || !navigator.canShare?.(current.shared);
-  $("result-limit").hidden = reduced === 0;
+  $("result-limit").hidden = reduced + sharpened === 0;
   $("result-images").textContent = "";
   say(() => {
     $("result-title").textContent = t(many ? "result.pictures" : "result.pictures.one", { images: number(images.length) });
     $("result-body").textContent = t("result.ready", { size: size(blob.size) });
-    $("result-limit").textContent = reduced ? t("result.reduced", { count: number(reduced) }) : "";
+    $("result-limit").textContent = [["result.reduced", reduced], ["result.sharpened", sharpened]]
+      .filter(([, count]) => count > 0).map(([key, count]) => t(key, { count: number(count) })).join(" ");
     $("download").textContent = t(many ? "action.download.zip" : "action.download.image");
     document.querySelector("#view-result .again").textContent = t("action.back");
     $("check-structure").textContent = t("checks.images");
