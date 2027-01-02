@@ -272,3 +272,13 @@ Scans stay at 0.92 (worst block 7.4). PNG must match exactly, with the usual 2 l
 A form of our own would need a server, and a page that promises to send nothing should not send messages. The site
 explains that issues are public, shows what the link fills in (version, language, tool and error code) and never
 includes a file name or size. The forms are in the three languages, because the person arrives from any of them.
+
+## 41. No standing key for Cloudflare maintenance
+
+The plan was a second key for the domain settings. The domain is already set up, and publishing uses its own key,
+which can only deploy the `pagefang` Worker. A maintenance key would sit unused, as one more secret to keep and
+renew. So there is none, and the broad connection used for the move is blocked in the maintainer's local settings
+for this project.
+
+If the DNS or the domain rules must change, create a token limited to the `pagefang.com` zone, with only the
+permissions that change needs and an expiry of a few days. Delete it after use.
