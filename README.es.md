@@ -8,11 +8,11 @@ Antes se llamaba PDFang.
 
 ![El nombre PageFang PDF, con dos colmillos mordiendo una hoja de papel](web/cards/es.png)
 
-**[Abrir PageFang](https://pagefang.com/es/)** · [Ver el video](docs/media/pagefang-es.mp4)
+**[Abrir PageFang](https://pagefang.com/es/)** · [Ver el video](docs/media/pagefang-es.mp4) · [Cómo funciona](docs/how-it-works.es.md)
 
 **Estado:** versión inicial. Todas las herramientas funcionan, también sin internet. Consulta las [novedades](changelog/es.md).
 
-![Un PDF cae en la página, dos colmillos lo muerden y pasa de 54,4 MB a 5,6 MB](docs/media/pagefang-es.gif)
+![Un PDF cae en la página y dos colmillos lo muerden. Después, sin internet, unas fotos se vuelven PDF y unas páginas, JPG](docs/media/pagefang-es.gif)
 
 ## Qué hace
 

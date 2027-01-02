@@ -8,11 +8,11 @@ Formerly PDFang.
 
 ![The name PageFang PDF, with two fangs biting a sheet of paper](web/cards/en.png)
 
-**[Open PageFang](https://pagefang.com/)** · [Watch the video](docs/media/pagefang-en.mp4)
+**[Open PageFang](https://pagefang.com/)** · [Watch the video](docs/media/pagefang-en.mp4) · [How it works](docs/how-it-works.md)
 
 **Status:** early version. All the tools work, also offline. See the [changelog](CHANGELOG.md).
 
-![A PDF is dropped on the page, bitten by two fangs, and goes from 54.0 MB to 5.5 MB](docs/media/pagefang-en.gif)
+![A PDF is dropped on the page and bitten by two fangs. Then, with the internet off, photos become a PDF and pages become JPGs](docs/media/pagefang-en.gif)
 
 ## What it does
 

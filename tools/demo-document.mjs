@@ -1,4 +1,4 @@
-// Draws a fictional travel guide as a heavy scanned PDF. Used only for the demo video.
+// Draws a fictional travel guide as a heavy scanned PDF. Used only for the videos.
 import { draw, jpegImage, simple } from "../tests/lib/fixtures.mjs";
 
 const TEXT = {
@@ -94,7 +94,28 @@ function paint({ seed, width, height }) {
   g.putImageData(pixels, 0, 0);
 }
 
-export async function demoDocument(browser, language, pages) {
+/** A photo of an invented castle. `sideways` stores it lying down, as a badly held phone does. */
+export async function demoPhoto(browser, seed, sideways = false) {
+  const page = await browser.newPage();
+  await page.setContent("<canvas></canvas>");
+  await page.evaluate(paint, { seed, width: 2400, height: 1800 });
+  const data = await page.evaluate((lying) => {
+    const source = document.querySelector("canvas");
+    if (!lying) return source.toDataURL("image/jpeg", 0.9);
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [source.height, source.width];
+    const g = canvas.getContext("2d");
+    g.translate(0, canvas.height);
+    g.rotate(-Math.PI / 2);
+    g.drawImage(source, 0, 0);
+    return canvas.toDataURL("image/jpeg", 0.9);
+  }, sideways);
+  await page.close();
+  return Buffer.from(data.split(",")[1], "base64");
+}
+
+/** `offset` changes the pictures, so that two documents do not look the same. */
+export async function demoDocument(browser, language, pages, offset = 0) {
   const text = TEXT[language];
   const scans = await Promise.all([0, 1, 2, 3].map(async (first) => {
     const page = await browser.newPage({ viewport: { width: 827, height: 1169 }, deviceScaleFactor: 3 });
@@ -108,7 +129,7 @@ export async function demoDocument(browser, language, pages) {
         h1 { margin: ${cover ? 0 : "40px 64px 18px"}; font-size: ${cover ? 92 : 46}px; line-height: 1; ${cover ? "position:absolute;left:64px;right:64px;bottom:72px;color:#fff" : ""} }
         p { margin: 0 64px; columns: 2; column-gap: 34px; }
       </style><canvas></canvas><h1>${title}</h1>${cover ? "" : `<p>${text.body.repeat(4)}</p>`}`);
-      await page.evaluate(paint, { seed: i + 1, width: 2480, height: cover ? 3508 : 1860 });
+      await page.evaluate(paint, { seed: i + 1 + offset, width: 2480, height: cover ? 3508 : 1860 });
       done.push([i, await page.screenshot({ type: "jpeg", quality: 93 })]);
     }
     await page.close();

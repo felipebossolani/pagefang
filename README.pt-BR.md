@@ -8,11 +8,11 @@ Antes se chamava PDFang.
 
 ![O nome PageFang PDF, com duas presas mordendo uma folha de papel](web/cards/pt-BR.png)
 
-**[Abrir o PageFang](https://pagefang.com/pt-br/)** · [Ver o vídeo](docs/media/pagefang-pt-BR.mp4)
+**[Abrir o PageFang](https://pagefang.com/pt-br/)** · [Ver o vídeo](docs/media/pagefang-pt-BR.mp4) · [Como funciona](docs/how-it-works.pt-BR.md)
 
 **Situação:** versão inicial. Todas as ferramentas funcionam, inclusive sem internet. Veja as [novidades](changelog/pt-BR.md).
 
-![Um PDF é solto na página, mordido por duas presas, e vai de 54,4 MB para 5,6 MB](docs/media/pagefang-pt-BR.gif)
+![Um PDF é solto na página e mordido por duas presas. Depois, sem internet, fotos viram PDF e páginas viram JPG](docs/media/pagefang-pt-BR.gif)
 
 ## O que ele faz
 
