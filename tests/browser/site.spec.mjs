@@ -49,7 +49,7 @@ for (const [lang, text] of Object.entries(texts)) {
   });
 }
 
-for (const tool of ["shrink", "merge", "split", "organize"]) {
+for (const tool of ["shrink", "merge", "split", "organize", "images"]) {
   test(`Should_StartWithTheTool_When_OpeningThePageOf_${tool}`, async ({ page }) => {
     await page.goto(texts["pt-BR"][`path.${tool}`]);
     await page.waitForSelector("html[data-ready]");

@@ -2,6 +2,12 @@
 
 O PageFang segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Enquanto a versão começar com 0, tudo ainda pode mudar.
 
+## 0.5.0 (2027-01-01)
+
+- Páginas de PDF viram imagens JPG ou PNG. Escolha as páginas e uma resolução para tela ou para impressão. Cada imagem é aberta de novo e comparada com a página antes do download.
+- No celular, dá para compartilhar as imagens direto com outro aplicativo.
+- Um jeito de avisar um problema ou sugerir algo, pelas issues públicas do GitHub. Nada é enviado sozinho, e nada sobre o seu documento é preenchido.
+
 ## 0.4.1 (2027-01-01)
 
 - Firefox: depois de recarregar a página, Dividir mostra o campo da opção escolhida.

@@ -55,7 +55,7 @@ const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "
 const site = "https://pagefang.com/";
 const repository = "https://github.com/felipebossolani/pagefang";
 const LANGUAGES = [{ lang: "en", locale: "en_US" }, { lang: "pt-BR", locale: "pt_BR" }, { lang: "es", locale: "es_ES" }];
-const TOOLS = ["shrink", "merge", "split", "organize", "photos"];
+const TOOLS = ["shrink", "merge", "split", "organize", "photos", "images"];
 // The day each article was last checked against the product.
 const ARTICLES = { upload: "2027-01-01", ghostscript: "2027-01-01", losses: "2027-01-01" };
 
@@ -100,6 +100,7 @@ async function writePage(template, { lang, locale }, key, values, html) {
     .replace(/\{\{\{(\w+)\}\}\}/g, (_, name) => html[name])
     .replace(/\{\{([\w.]+)\}\}/g, (_, name) => lookup(name))
     .replace(/data-i18n-label="([\w.]+)"/g, (attribute, name) => `${attribute} aria-label="${lookup(name)}"`)
+    .replace(/data-i18n-placeholder="([\w.]+)"/g, (attribute, name) => `${attribute} placeholder="${lookup(name)}"`)
     .replace(/data-i18n-href="([\w.]+)"/g, (attribute, name) => `${attribute} href="${all.root}${lookup(name) || "./"}"`)
     .replace(/(data-i18n="([\w.]+)"[^>]*>)(?=<\/)/g, (_, tag, name) => tag + lookup(name));
   await mkdir(path.join(dist, folder), { recursive: true });

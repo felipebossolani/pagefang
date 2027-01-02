@@ -87,6 +87,10 @@ export function splitOutputs(fileName, groups) {
   });
 }
 
+/** One image for each page, in the order given: "report-07.jpg". */
+export const imageOutputs = (fileName, pages, extension) =>
+  splitOutputs(fileName, pages.map((page) => [page])).map(({ name }, i) => ({ name: name.replace(/pdf$/, extension), page: pages[i] }));
+
 /** "IMG 1.jpg" becomes "IMG 1.pdf". */
 export const photoName = (fileName, suffix = "") => `${stem(fileName.replace(/\.(jpe?g|png)$/i, ""))}${suffix}.pdf`;
 
@@ -185,6 +189,7 @@ const LOSSES = [
 export function lossesOf(tool, flags, trimmed) {
   if (tool === "organize") return trimmed && flags & Feature.TAGS ? ["loss.tags"] : [];
   if (tool === "shrink" || tool === "photos") return [];
+  if (tool === "images") return ["loss.text"];
   const keys = LOSSES.filter(([mask]) => flags & mask && (trimmed || mask !== Feature.OUTLINES)).map(([, key]) => key);
   if (tool === "merge" && flags & Feature.OUTPUT_INTENT) keys.push("loss.color");
   if (flags & Feature.METADATA) keys.push("loss.details");

@@ -2,7 +2,7 @@
 
 [English](README.md) · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-Diminua, junte, divida e organize PDFs, e transforme fotos em PDF, no navegador, sem enviar o arquivo. O motor é escrito em [Blood](https://github.com/anomalyco/blood) e roda como WebAssembly.
+Diminua, junte, divida e organize PDFs, e transforme fotos em PDF e páginas em imagens, no navegador, sem enviar o arquivo. O motor é escrito em [Blood](https://github.com/anomalyco/blood) e roda como WebAssembly.
 
 Antes se chamava PDFang.
 
@@ -21,12 +21,17 @@ Antes se chamava PDFang.
 - **Dividir:** trechos escolhidos, a cada tantas páginas, um arquivo por página ou partes de até um tamanho, em um ZIP.
 - **Organizar:** arraste, gire e apague páginas, com desfazer e refazer. Funciona com mouse, toque e teclado.
 - **Fotos em PDF:** JPG e PNG, uma por página, com a qualidade original e sem os dados de local e câmera gravados nelas.
-- Texto, vetores e fontes nunca viram imagem. Formulários, marcadores, links, anexos e tags continuam no arquivo.
+- **PDF para JPG ou PNG:** as páginas que você escolher, para tela ou impressão. Cada imagem é aberta de novo e comparada com a página desenhada.
+- Em um PDF, texto, vetores e fontes nunca viram imagem. Formulários, marcadores, links, anexos e tags continuam no arquivo.
 - Quando algo não pode ir junto ao juntar ou dividir, como anexos e formulários, a página avisa antes de começar.
 - Antes de oferecer o download, ele relê o arquivo novo, compara com o original e desenha algumas páginas dos dois. Se algo não bater, não há download.
 - Arquivos assinados ou com restrições exigem sua confirmação. Os que pedem senha e os danificados são recusados, com o motivo.
 - O próprio navegador impede a página e seus processos auxiliares de buscar ou enviar dados a qualquer outro servidor; essa regra não cobre links em que você clica, extensões do navegador nem WebRTC.
 - Sem envio, conta, cookies, anúncios ou analytics. Em inglês, português e espanhol.
+
+## Feedback
+
+Achou um problema ou sentiu falta de algo? [Abra uma issue](https://github.com/felipebossolani/pagefang/issues/new/choose). As issues são públicas, então não anexe documentos particulares. Os links do site preenchem só a versão, o idioma, a ferramenta e o erro.
 
 ## Como rodar
 
@@ -52,7 +57,7 @@ Mais em [suporte a PDF](docs/pdf-support.md), [medições](docs/benchmarks.md) e
 
 Criado por Felipe Bossolani: [X](https://x.com/felipebossolani), [GitHub](https://github.com/felipebossolani).
 
-Prévias do [PDF.js](https://github.com/mozilla/pdf.js). Fonte [Archivo](https://github.com/Omnibus-Type/Archivo).
+As prévias, e as imagens feitas das páginas, são desenhadas pelo [PDF.js](https://github.com/mozilla/pdf.js). Fonte [Archivo](https://github.com/Omnibus-Type/Archivo).
 
 ## Licença
 

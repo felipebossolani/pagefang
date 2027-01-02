@@ -152,7 +152,7 @@ progress:indeterminate::-moz-progress-bar { background: transparent; }
 #work-title { font-size: 1.125rem; font-stretch: 100%; font-weight: 500; line-height: 1.4; font-variant-numeric: tabular-nums; }
 
 /* Tools */
-.tools { grid-template-columns: repeat(4, 1fr); margin-top: 1.5rem; }
+.tools { grid-template-columns: repeat(5, 1fr); margin-top: 1.5rem; }
 .tools label { position: relative; display: grid; place-items: center; min-height: 3.25rem; border: 2px solid var(--ink); font-size: 1.25rem; font-stretch: 75%; font-weight: 800; cursor: pointer; }
 .tools label + label { margin-left: -2px; }
 .tools input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -239,6 +239,11 @@ body:not([data-view="empty"], [data-view="article"]) .site-map { display: none; 
 .site-map h2 { margin-bottom: 0.5rem; font-size: 1.375rem; }
 .site-map ul { margin: 0; padding: 0; list-style: none; }
 .site-map a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.image-pages { display: block; max-width: 26rem; font-weight: 600; }
+.image-options small { display: block; margin-top: 0.25rem; }
+.image-options fieldset { margin-top: 1.5rem; }
+.text-button { min-height: 2.75rem; margin-top: 1rem; padding: 0; border: 0; background: none; color: var(--soft); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+footer .version + .version { margin-left: 1.5rem; }
 footer .version { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--ground-soft); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 
 dialog { width: calc(100% - 2rem); max-width: 34rem; padding: 2rem; border: 0; background: var(--paper); color: var(--ink); }
@@ -256,6 +261,7 @@ dialog::backdrop { background: rgb(8 5 5 / 0.8); }
   .tools { grid-template-columns: 1fr 1fr; }
   .tools label:nth-of-type(odd) { margin-left: 0; }
   .tools label:nth-of-type(n + 3) { margin-top: -2px; }
+  .tools label:last-of-type { grid-column: 1 / -1; }
   .merge-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .about-file { grid-column: 1 / -1; }
   .page-grid { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); }

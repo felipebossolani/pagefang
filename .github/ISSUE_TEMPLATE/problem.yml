@@ -1,0 +1,27 @@
+name: Problem · Problema
+description: Something went wrong · Algo deu errado · Algo salió mal
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. **Do not attach private documents** and do not write what is in them.
+        Esta página é pública. **Não anexe documentos particulares** nem escreva o que há neles.
+        Esta página es pública. **No adjuntes documentos privados** ni escribas lo que contienen.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened? · O que aconteceu? · ¿Qué pasó?
+      description: What you did, what you expected and what you saw. · O que você fez, o que esperava e o que viu. · Qué hiciste, qué esperabas y qué viste.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser · Aparelho e navegador · Dispositivo y navegador
+      placeholder: iPhone 15, Safari
+  - type: input
+    id: details
+    attributes:
+      label: Filled in by PageFang · Preenchido pelo PageFang · Rellenado por PageFang
+      description: Version, language, tool and error. · Versão, idioma, ferramenta e erro. · Versión, idioma, herramienta y error.

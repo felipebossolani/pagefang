@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Feature } from "../web/src/engine.js";
-import { PageList, everyPages, lossWasAnnounced, lossesOf, parseLimit, parseRanges, photoName, splitOutputs } from "../web/src/pages.js";
+import { PageList, everyPages, imageOutputs, lossWasAnnounced, lossesOf, parseLimit, parseRanges, photoName, splitOutputs } from "../web/src/pages.js";
+import { feedbackDetails, issueUrl } from "../web/src/feedback.js";
 import { crc32, zip } from "../web/src/zip.js";
 import { withTempDir } from "./lib/tools.mjs";
 
@@ -36,6 +37,21 @@ test("Should_NameEveryPart_When_Splitting", () => {
   const names = (groups) => splitOutputs("a/b.PDF", groups).map(({ name }) => name);
   assert.deepEqual(names(everyPages(12, 5)), ["a_b-01-05.pdf", "a_b-06-10.pdf", "a_b-11-12.pdf"]);
   assert.deepEqual(names([[0], [0], [0, 4]]), ["a_b-1.pdf", "a_b-1 (2).pdf", "a_b-selection.pdf"]);
+});
+
+test("Should_NameEveryImage_When_PagesAreChosen", () => {
+  assert.deepEqual(imageOutputs("a pdf.pdf", [9, 0, 9], "jpg"), [{ name: "a pdf-10.jpg", page: 9 }, { name: "a pdf-01.jpg", page: 0 }, { name: "a pdf-10 (2).jpg", page: 9 }]);
+  assert.deepEqual(lossesOf("images", 0, false), ["loss.text"]);
+});
+
+test("Should_OpenAForm_When_GivingFeedback", async () => {
+  const details = feedbackDetails({ version: "1.2.3", language: "pt-BR", tool: "split", code: "" });
+  assert.equal(details, "PageFang 1.2.3 · pt-BR · split");
+  for (const template of ["problem", "idea"]) {
+    const url = new URL(issueUrl(template, details));
+    assert.deepEqual([url.host, Object.fromEntries(url.searchParams)], ["github.com", { template: `${template}.yml`, details }]);
+    assert.match(await readFile(new URL(`../.github/ISSUE_TEMPLATE/${template}.yml`, import.meta.url), "utf8"), /id: details/);
+  }
 });
 
 test("Should_GoBackAndForth_When_PagesAreEdited", () => {

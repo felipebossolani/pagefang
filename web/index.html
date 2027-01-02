@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{lang}}" data-page-language="{{page}}" data-tool="{{tool}}">
+<html lang="{{lang}}" data-page-language="{{page}}" data-tool="{{tool}}" data-version="{{version}}">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
@@ -100,6 +100,7 @@
             <label><input type="radio" name="tool" value="merge"><span data-i18n="tool.merge"></span></label>
             <label><input type="radio" name="tool" value="split"><span data-i18n="tool.split"></span></label>
             <label><input type="radio" name="tool" value="organize"><span data-i18n="tool.organize"></span></label>
+            <label><input type="radio" name="tool" value="images"><span data-i18n="tool.images"></span></label>
           </fieldset>
           <p id="tools-one" class="soft" data-i18n="tool.one" hidden></p>
           <p id="notice-size" class="notice" hidden></p>
@@ -174,6 +175,21 @@
             <ol id="page-grid" class="page-grid" data-i18n-label="organize.pages"></ol>
           </div>
 
+          <div id="tool-images" class="tool image-options" hidden>
+            <label class="image-pages"><span data-i18n="split.ranges.label"></span> <input id="image-pages" type="text" autocomplete="off" data-i18n-placeholder="merge.range.all" aria-describedby="image-help"></label>
+            <small id="image-help" class="soft" data-i18n="images.pages.help"></small>
+            <fieldset class="rows">
+              <legend data-i18n="images.type"></legend>
+              <label class="row"><input type="radio" name="image-type" value="image/jpeg" checked><span data-i18n="images.jpg"></span></label>
+              <label class="row"><input type="radio" name="image-type" value="image/png"><span data-i18n="images.png"></span></label>
+            </fieldset>
+            <fieldset class="rows">
+              <legend data-i18n="images.size"></legend>
+              <label class="row"><input type="radio" name="image-dpi" value="150" checked><span data-i18n="images.screen"></span></label>
+              <label class="row"><input type="radio" name="image-dpi" value="300"><span data-i18n="images.print"></span></label>
+            </fieldset>
+          </div>
+
           <p id="add-problem" class="problem" role="alert"></p>
           <p id="losses" class="notice" hidden></p>
           <p id="deleted" class="notice" data-i18n="loss.deleted" hidden></p>
@@ -198,6 +214,7 @@
           <p id="result-limit" class="notice" hidden></p>
           <div class="actions">
             <a id="download" class="button primary large"></a>
+            <button id="send" class="button large" data-i18n="share.send" hidden></button>
             <button id="shrink-next" class="button large" data-i18n="action.shrinkNext" hidden></button>
             <button class="button large again"></button>
             <button id="share-open" class="button large" data-i18n="share.open" hidden></button>
@@ -224,6 +241,7 @@
             </ul>
             <p id="left-out" class="notice" hidden></p>
           </div>
+          <button type="button" class="text-button feedback-open" data-i18n="feedback.wrong"></button>
         </section>
 
         <section id="view-error" role="alert" hidden>
@@ -234,6 +252,7 @@
             <button id="error-again" class="button primary large again"></button>
             <button class="button large other-file" data-i18n="file.other"></button>
           </div>
+          <button type="button" class="text-button feedback-open" data-i18n="feedback.wrong"></button>
         </section>
       </div>
       <div class="stack" aria-hidden="true"></div>
@@ -316,6 +335,7 @@
             <li><a data-i18n-href="path.split" data-i18n="map.split"></a></li>
             <li><a data-i18n-href="path.organize" data-i18n="map.organize"></a></li>
             <li><a data-i18n-href="path.photos" data-i18n="map.photos"></a></li>
+            <li><a data-i18n-href="path.images" data-i18n="map.images"></a></li>
           </ul>
         </div>
         <div>
@@ -327,7 +347,10 @@
           </ul>
         </div>
       </nav>
-      <button id="changelog-open" type="button" class="version"><span data-i18n="changelog.title"></span> (v{{version}})</button>
+      <div>
+        <button type="button" class="version feedback-open" data-i18n="feedback.open"></button>
+        <button id="changelog-open" type="button" class="version"><span data-i18n="changelog.title"></span> (v{{version}})</button>
+      </div>
     </footer>
 
     <dialog id="changelog" aria-labelledby="changelog-title">
@@ -339,6 +362,18 @@
         {{{changelogs}}}
         <p><a href="https://github.com/felipebossolani/pagefang/releases" target="_blank" rel="noopener" data-i18n="changelog.releases"></a></p>
       </div>
+    </dialog>
+
+    <dialog id="feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title" data-i18n="feedback.title"></h2>
+      <p data-i18n="feedback.body"></p>
+      <p><strong data-i18n="feedback.private"></strong></p>
+      <p><span data-i18n="feedback.sent"></span> <code id="feedback-details"></code></p>
+      <form method="dialog" class="actions">
+        <a id="feedback-problem" class="button primary" target="_blank" rel="noopener" data-i18n="feedback.problem"></a>
+        <a id="feedback-idea" class="button" target="_blank" rel="noopener" data-i18n="feedback.idea"></a>
+        <button class="button" value="close" data-i18n="share.close"></button>
+      </form>
     </dialog>
 
     <dialog id="locked" aria-labelledby="locked-title">

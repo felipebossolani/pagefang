@@ -19,20 +19,21 @@ const UTF8_NAMES = 0x0800;
 // 1 January 1980, the first date the format can hold. The real time would only add noise.
 const DATE = 0x0021;
 
-/** `files` is a list of { name, bytes, crc }. */
+/** `files` is a list of { name, bytes, crc }, where `bytes` is an array of bytes or a Blob. */
 export function zip(files) {
   const parts = [];
   const directory = [];
   let at = 0;
   for (const { name, bytes, crc } of files) {
     const label = new TextEncoder().encode(name);
+    const length = bytes.size ?? bytes.length;
     const common = new DataView(new ArrayBuffer(26));
     common.setUint16(0, 20, true);
     common.setUint16(2, UTF8_NAMES, true);
     common.setUint16(8, DATE, true);
     common.setUint32(10, crc, true);
-    common.setUint32(14, bytes.length, true);
-    common.setUint32(18, bytes.length, true);
+    common.setUint32(14, length, true);
+    common.setUint32(18, length, true);
     common.setUint16(22, label.length, true);
     const entry = new DataView(new ArrayBuffer(20));
     entry.setUint32(0, 0x02014b50, true);
@@ -41,7 +42,7 @@ export function zip(files) {
     tail.setUint32(10, at, true);
     parts.push(Uint8Array.of(0x50, 0x4b, 3, 4), common.buffer, label, bytes);
     directory.push(entry.buffer.slice(0, 6), common.buffer, tail.buffer.slice(0, 14), label);
-    at += 30 + label.length + bytes.length;
+    at += 30 + label.length + length;
   }
   const size = directory.reduce((sum, part) => sum + part.byteLength, 0);
   if (files.length > MAX_FILES || at + size > MAX_BYTES) throw new RangeError("too large for a ZIP file");

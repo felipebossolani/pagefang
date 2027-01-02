@@ -1,21 +1,24 @@
 import { Feature, Status, Strength } from "./engine.js";
 import { ROOT, currentLanguage, number, preferredLanguage, size, t, useLanguage } from "./i18n.js";
+import { feedbackDetails, issueUrl } from "./feedback.js";
 import { JobError, runJob } from "./job.js";
 import { MergeList } from "./merge.js";
 import { Organizer } from "./organize.js";
-import { everyPages, lossWasAnnounced, lossesOf, outputName, parseLimit, parseRanges, photoName, splitOutputs } from "./pages.js";
-import { comparePages, comparePairs, comparePhoto, openPreview, renderPage } from "./preview.js";
+import { everyPages, imageOutputs, lossWasAnnounced, lossesOf, outputName, parseLimit, parseRanges, photoName, splitOutputs } from "./pages.js";
+import { comparePages, comparePairs, comparePhoto, openPreview, pageImage, renderPage } from "./preview.js";
 import { postUrl, shareCard, shareText } from "./share.js";
-import { zip } from "./zip.js";
+import { crc32, zip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
-const TOOLS = ["shrink", "merge", "split", "organize"];
+const TOOLS = ["shrink", "merge", "split", "organize", "images"];
 /** Tried in this order to fit a limit. */
 const GENTLEST_FIRST = [["nibble", Strength.NIBBLE], ["bite", Strength.BITE], ["drain", Strength.DRAIN]];
 /** Most pages drawn and compared as images in one job. The engine itself compares all of them. */
 const MAX_SAMPLE = 8;
 /** Above these, the page warns first. How they were chosen is in docs/benchmarks.md. */
 const LARGE = { phone: 50e6, desktop: 300e6 };
+/** More images than this are not offered to the system's share sheet, which would refuse or stall. */
+const MAX_SHARED = 10;
 const VIEWS = ["empty", "options", "work", "result", "error"];
 
 const ENGINE_ERRORS = {
@@ -51,6 +54,7 @@ class CheckError extends Error {
 }
 
 function show(view, focus) {
+  if (view !== "error") failure = "";
   for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
   document.body.dataset.view = view;
   focus?.focus();
@@ -91,7 +95,8 @@ function releaseResult() {
   current.before?.destroy();
   current.after?.destroy();
   if (current.url) URL.revokeObjectURL(current.url);
-  current.before = current.after = current.url = current.abort = current.result = null;
+  current.before = current.after = current.url = current.abort = current.result = current.shared = null;
+  $("send").hidden = true;
   closeShare();
   $("download").removeAttribute("href");
   $("compare").replaceChildren();
@@ -116,12 +121,15 @@ function explain(error) {
   return ["error.crash"];
 }
 
+/** The text key of the last failure, for a report. Empty while nothing has failed. */
+let failure = "";
 const isShrink = () => current?.tool === "shrink";
 
 /** `canRetry` is true when the files are open and other options may work. */
 function fail(error, { canRetry = false, name } = {}) {
   releaseResult();
   const [key, values] = explain(error);
+  failure = key;
   const softer = key === "error.visual" && isShrink();
   say(() => {
     const merging = key === "error.unsupported" && current?.tool === "merge" && !name;
@@ -299,7 +307,7 @@ function describeOptions() {
   $("start").disabled = tool === "organize" && !organizer.list?.changed;
   const losses = lossKeys();
   $("losses").hidden = losses.length === 0 || (tool === "merge" && !several);
-  $("losses").textContent = losses.length ? t("loss.title", { list: listOf(losses) }) : "";
+  $("losses").textContent = losses.length ? t(tool === "images" ? "loss.title.images" : "loss.title", { list: listOf(losses) }) : "";
   $("deleted").hidden = !(tool === "organize" && organizer.list?.trimmed);
 }
 
@@ -376,6 +384,7 @@ function plan() {
 async function start() {
   const mine = current;
   const strength = document.querySelector("input[name=strength]:checked").value;
+  if (mine.tool === "images") return startImages(mine);
   const limit = isShrink() && strength === "fit" ? limitFor("shrink") : undefined;
   const work = isShrink() ? null : plan();
   if (limit === null || (!isShrink() && !work)) return;
@@ -460,6 +469,78 @@ async function startPages(mine, { outputs, keep, limit }, allowSigned) {
   } catch (error) {
     stopped(mine, abort, error);
   }
+}
+
+/** Pages as image files. They are drawn by PDF.js, not by the engine. */
+async function startImages(mine) {
+  const [item] = mine.items;
+  const input = $("image-pages");
+  input.removeAttribute("aria-invalid");
+  $("add-problem").textContent = "";
+  const ranges = input.value.trim() ? parseRanges(input.value, item.report.pages) : everyPages(item.report.pages, item.report.pages);
+  if (!ranges?.length) return wrongPages(input, item);
+  const type = document.querySelector("input[name=image-type]:checked").value;
+  const dpi = Number(document.querySelector("input[name=image-dpi]:checked").value);
+  const outputs = imageOutputs(item.file.name, ranges.flat(), type === "image/png" ? "png" : "jpg");
+  if (hasLocked() && !(await confirmWith("locked"))) return;
+  if (current !== mine) return;
+  const losses = lossKeys();
+  const abort = (mine.abort = new AbortController());
+  let done = 0;
+  announce("");
+  say(() => { $("work-title").textContent = t("work.drawing", { done: number(Math.min(done + 1, outputs.length)), total: number(outputs.length) }); });
+  $("work-saved").textContent = "";
+  $("progress").value = 0;
+  show("work", $("work-title"));
+  let preview;
+  try {
+    preview = await openPreview(original(item)).catch(() => { throw new CheckError("error.draw"); });
+    if (preview.pdf.numPages !== item.report.pages) throw new CheckError("error.draw");
+    const images = [];
+    let reduced = 0;
+    for (const { name, page } of outputs) {
+      abort.signal.throwIfAborted();
+      const made = await pageImage(preview.pdf, page + 1, dpi, type).catch(() => { throw new CheckError("error.draw.page", { page: number(page + 1) }); });
+      if (made.reason === "unreadable") throw new CheckError("error.unreadable");
+      if (!made.ok) throw new CheckError("error.draw.page", { page: number(page + 1) });
+      if (made.reduced) reduced++;
+      images.push({ name, bytes: made.blob, crc: outputs.length > 1 ? crc32(new Uint8Array(await made.blob.arrayBuffer())) : 0 });
+      done = images.length;
+      $("progress").value = done / outputs.length;
+      redraw();
+    }
+    if (current !== mine || abort.signal.aborted) return;
+    showImages(images, losses, reduced, item.file.name);
+  } catch (error) {
+    stopped(mine, abort, error);
+  } finally {
+    preview?.destroy();
+  }
+}
+
+function showImages(images, losses, reduced, fileName) {
+  const many = images.length > 1;
+  const blob = many ? zip(images) : images[0].bytes;
+  offer(blob, many ? outputName(fileName, "images", "zip") : images[0].name);
+  current.shared = { files: images.length <= MAX_SHARED ? images.map(({ name, bytes }) => new File([bytes], name, { type: bytes.type })) : [] };
+  $("evidence").hidden = $("download").hidden = $("left-out").hidden = false;
+  $("comparison").hidden = $("share-open").hidden = $("shrink-next").hidden = true;
+  $("send").hidden = current.shared.files.length === 0 || !navigator.canShare?.(current.shared);
+  $("result-limit").hidden = reduced === 0;
+  $("result-images").textContent = "";
+  say(() => {
+    $("result-title").textContent = t(many ? "result.pictures" : "result.pictures.one", { images: number(images.length) });
+    $("result-body").textContent = t("result.ready", { size: size(blob.size) });
+    $("result-limit").textContent = reduced ? t("result.reduced", { count: number(reduced) }) : "";
+    $("download").textContent = t(many ? "action.download.zip" : "action.download.image");
+    document.querySelector("#view-result .again").textContent = t("action.back");
+    $("check-structure").textContent = t("checks.images");
+    $("check-pages").textContent = t("checks.order");
+    $("check-features").textContent = t("checks.images.original");
+    $("check-visual").textContent = t("checks.images.drawn");
+    $("left-out").textContent = t("loss.done.images", { list: listOf(losses) });
+  });
+  show("result", $("result-title"));
 }
 
 /** Draws a sample of the new pages and of the pages they came from, and compares them. */
@@ -777,6 +858,17 @@ $("shrink-next").addEventListener("click", () => {
   open([new File([blob], name, { type: "application/pdf" })], "shrink");
 });
 $("share-open").addEventListener("click", openShare);
+// Rejects when the person closes the system's share sheet, which needs no message.
+$("send").addEventListener("click", () => navigator.share(current.shared).catch(() => {}));
+for (const button of document.querySelectorAll(".feedback-open")) {
+  button.addEventListener("click", () => {
+    const { version, tool } = document.documentElement.dataset;
+    const details = feedbackDetails({ version, language: currentLanguage(), tool: current?.tool ?? tool, code: failure });
+    $("feedback-details").textContent = details;
+    for (const template of ["problem", "idea"]) $(`feedback-${template}`).href = issueUrl(template, details);
+    $("feedback").showModal();
+  });
+}
 $("changelog-open").addEventListener("click", () => $("changelog").showModal());
 $("changelog").addEventListener("click", (event) => {
   // The dialog has no padding, so only a click outside it lands on the dialog itself.

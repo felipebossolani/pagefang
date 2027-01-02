@@ -1,0 +1,15 @@
+name: Idea · Ideia
+description: Something PageFang could do · Algo que o PageFang poderia fazer · Algo que PageFang podría hacer
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What were you trying to do? · O que você queria fazer? · ¿Qué querías hacer?
+      description: The situation helps more than the solution. · A situação ajuda mais que a solução. · La situación ayuda más que la solución.
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: Filled in by PageFang · Preenchido pelo PageFang · Rellenado por PageFang

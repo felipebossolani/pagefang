@@ -1,6 +1,6 @@
 # PDF support
 
-State of version 0.4.0: Shrink, Merge, Split, Organize and photos to PDF.
+State of version 0.5.0: Shrink, Merge, Split, Organize, photos to PDF and pages to images.
 
 ## Kept
 
@@ -45,6 +45,12 @@ JPEG: 8-bit gray or color, baseline or progressive. The picture data is copied b
 stays, and the EXIF orientation becomes part of the page. EXIF, comments, previews and anything after the picture
 (such as the video of a motion photo) are left out. PNG: every bit depth and color type, not interlaced. Pixels are
 stored without loss, and transparent parts turn white. Refused: CMYK, interlaced PNG, and damaged files.
+
+## Pages to images
+
+PDF.js draws the pages at 150 or 300 dpi, as a reader would show them on a screen. Each image is saved, opened again
+and compared with the drawing. This does not prove that the drawing itself is right: only the tests compare it with
+Poppler. Pages over 16 million pixels get fewer dots, and the result says how many pages did.
 
 ## Images in Bite and Drain
 

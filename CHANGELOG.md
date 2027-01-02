@@ -2,6 +2,12 @@
 
 PageFang follows [Semantic Versioning](https://semver.org). While the version starts with 0, anything can still change.
 
+## 0.5.0 (2027-01-01)
+
+- PDF pages become JPG or PNG images. Choose the pages, and a resolution for screens or for printing. Each image is opened again and compared with the page before you can download it.
+- On a phone, the images can be shared straight to another app.
+- A way to report a problem or suggest something, through public GitHub issues. Nothing is sent by itself, and nothing about your document is filled in.
+
 ## 0.4.1 (2027-01-01)
 
 - Firefox: after reloading the page, Split shows the field that belongs to the chosen option.

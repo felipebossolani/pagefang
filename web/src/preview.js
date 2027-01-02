@@ -5,6 +5,8 @@ const VENDOR = new URL("../vendor/pdfjs/", import.meta.url);
 const MAX_PIXELS = 16_000_000;
 const MAX_PHOTO_PIXELS = 4_000_000;
 const CHECK_DPI = 144;
+/** Chromium stores color at half the resolution below quality 1, which blurs small colored text. */
+const JPEG_QUALITIES = [0.92, 1];
 const BLOCK = 8;
 
 /**
@@ -20,6 +22,9 @@ export const TOLERANCE = Object.freeze({
   [Strength.DRAIN]: { pixel: 255, mean: 8.5, smooth: 4.2, block: 30 },
   /** A photo drawn by the browser against its page drawn by PDF.js: two ways of scaling and of handling color. */
   photo: { pixel: 255, mean: 6, smooth: 5, block: 25 },
+  /** A page saved as an image and opened again, against the drawing it was saved from. */
+  "image/jpeg": { pixel: 255, mean: 4, smooth: 2.5, block: 12 },
+  "image/png": { pixel: 2, mean: 2, smooth: 2, block: 2 },
 });
 
 let library;
@@ -119,6 +124,40 @@ async function comparePicture(picture, page) {
   } finally {
     destroy();
   }
+}
+
+/**
+ * Draws a page, saves it as `type` ("image/jpeg" or "image/png"), and opens the saved image again to
+ * compare it with the drawing. `reduced` tells that the page was too large for the chosen dpi.
+ * Returns { ok, reason, blob, reduced }, where reason is "unreadable" or "pixels".
+ */
+export async function pageImage(pdf, number, dpi, type) {
+  if (!canReadPixels()) return { ok: false, reason: "unreadable" };
+  const canvas = await renderPage(pdf, number, dpi);
+  const { width, height } = canvas;
+  const page = await pdf.getPage(number);
+  const reduced = width < Math.floor(page.getViewport({ scale: dpi / 72 }).width);
+  const context = canvas.getContext("2d");
+  const drawing = context.getImageData(0, 0, width, height);
+  let result;
+  for (const quality of type === "image/jpeg" ? JPEG_QUALITIES : [undefined]) {
+    if (result) context.putImageData(drawing, 0, 0);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+    // A browser that cannot write the type gives another one, or nothing when memory is short.
+    if (blob?.type !== type) throw new Error("no image");
+    const saved = await createImageBitmap(blob);
+    const sameSize = saved.width === width && saved.height === height;
+    context.clearRect(0, 0, width, height);
+    context.drawImage(saved, 0, 0);
+    saved.close();
+    const difference = measureDifference(drawing.data, pixelsOf(canvas), width, height);
+    const ok = sameSize && Object.keys(TOLERANCE[type]).every((key) => difference[key] <= TOLERANCE[type][key]);
+    result = { ok, reason: ok ? null : "pixels", blob, reduced, ...difference };
+    if (ok) break;
+  }
+  // Phones keep the memory of a canvas until it has no size.
+  canvas.width = canvas.height = 0;
+  return result;
 }
 
 /** Some privacy settings return made-up pixels. Then a comparison would prove nothing. */

@@ -312,5 +312,5 @@ test("Should_WarnFirst_When_TheFileIsLargeForTheDevice", async ({ page }) => {
 
 test("Should_ShowTheVersion_When_PageOpens", async ({ page }) => {
   const { version } = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
-  await expect(page.locator("footer .version")).toHaveText(`What's new (v${version})`);
+  await expect(page.locator("#changelog-open")).toHaveText(`What's new (v${version})`);
 });

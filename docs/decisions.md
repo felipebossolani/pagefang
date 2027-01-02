@@ -256,3 +256,18 @@ in the engine, because the standard library has the hashes but not these ciphers
 
 The page compares the result with the protected original, which PDF.js decrypts with its own code. A mistake in
 ours would show as a different page.
+
+## 39. PDF.js draws the images made from pages
+
+The engine has no renderer, so here PDF.js makes the result, not only the preview. The page says so, and says that
+the drawing was not compared with another reader. What is checked is the saved image, against the drawing.
+
+JPEG quality is 0.92. Chromium stores color at half the resolution below quality 1, and small colored text moved up
+to 39 levels in a block. The limit is 12, so such a page is saved again at quality 1, where the worst was 0.7.
+Scans stay at 0.92 (worst block 7.4). PNG must match exactly, with the usual 2 levels for noisy canvas reads.
+
+## 40. Feedback goes to GitHub issues
+
+A form of our own would need a server, and a page that promises to send nothing should not send messages. The site
+explains that issues are public, shows what the link fills in (version, language, tool and error code) and never
+includes a file name or size. The forms are in the three languages, because the person arrives from any of them.
